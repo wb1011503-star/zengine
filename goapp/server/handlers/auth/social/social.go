@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,7 +34,11 @@ const (
 	bindCookie    = "social_bind"
 )
 
-var returntoRE = regexp.MustCompile(`^[\pL\pN _:\-/().%]+$`)
+var (
+	returntoRE = regexp.MustCompile(`^[\pL\pN _:\-/().%]+$`)
+	// ":/path?query" is a route on this site, such as a page's history.
+	returntoRouteRE = regexp.MustCompile(`^:/[\pL\pN _:\-/().%?=&+,~!'*;@]*$`)
+)
 
 type oauthCookie struct {
 	Provider string `json:"provider"`
@@ -508,10 +513,12 @@ func sanitizeReturnto(returnto string) string {
 	if returnto == "" || len(returnto) > 200 {
 		return ""
 	}
-	if strings.Contains(returnto, "://") || strings.Contains(returnto, `\\`) || strings.Contains(returnto, "..") {
+	// Only the path decides where the browser goes; a query value may hold "..", as in a title, or a URL.
+	path, _, _ := strings.Cut(returnto, "?")
+	if strings.Contains(path, "://") || slices.Contains(strings.Split(path, "/"), "..") {
 		return ""
 	}
-	if !returntoRE.MatchString(returnto) {
+	if !returntoRE.MatchString(returnto) && !returntoRouteRE.MatchString(returnto) {
 		return ""
 	}
 	return returnto
