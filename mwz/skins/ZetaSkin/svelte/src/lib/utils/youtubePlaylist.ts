@@ -1,4 +1,4 @@
-import { mdiContentCopy, mdiOpenInNew } from '@mdi/js'
+import { mdiContentCopy } from '@mdi/js'
 
 import { buttonVariants } from '#shared/ui/CButton.svelte'
 import { showToast } from '#shared/ui/toast/toast.ts'
@@ -113,20 +113,18 @@ async function addPlaylist(figure: HTMLElement) {
   const header = document.createElement('div')
   header.className = 'embedvideo-playlist-header'
   const heading = document.createElement('strong')
-  heading.textContent = title || 'YouTube 재생목록'
   const playlistLink = document.createElement('a')
   playlistLink.href = `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`
   playlistLink.target = '_blank'
   playlistLink.rel = 'noopener noreferrer'
-  playlistLink.className = `${buttonVariants({ variant: 'ghost', size: 'icon-xs' })} embedvideo-playlist-link`
-  playlistLink.setAttribute('aria-label', 'YouTube에서 재생목록 열기 (새 창)')
+  playlistLink.className = 'external'
+  playlistLink.textContent = title || 'YouTube 재생목록'
   playlistLink.title = 'YouTube에서 재생목록 열기 (새 창)'
-
-  playlistLink.append(createIcon(mdiOpenInNew))
+  heading.append(playlistLink)
 
   const copyLink = document.createElement('button')
   copyLink.type = 'button'
-  copyLink.className = playlistLink.className
+  copyLink.className = `${buttonVariants({ variant: 'default', size: 'icon-xs' })} embedvideo-playlist-copy`
   copyLink.setAttribute('aria-label', '재생목록 주소 복사')
   copyLink.title = '재생목록 주소 복사'
   copyLink.append(createIcon(mdiContentCopy))
@@ -138,7 +136,7 @@ async function addPlaylist(figure: HTMLElement) {
       showToast('재생목록 주소를 복사할 수 없습니다.')
     }
   })
-  header.append(heading, playlistLink, copyLink)
+  header.append(heading, copyLink)
 
   const details = document.createElement('div')
   details.className = 'embedvideo-playlist-details'

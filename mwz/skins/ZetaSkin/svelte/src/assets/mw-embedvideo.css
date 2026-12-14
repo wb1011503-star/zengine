@@ -67,8 +67,7 @@
   overflow-wrap: anywhere;
 }
 
-.mw-parser-output .embedvideo-playlist-link {
-  @apply focus-visible:bg-muted;
+.mw-parser-output .embedvideo-playlist-copy {
   margin-inline-start: 0.25rem;
   vertical-align: middle;
 }
