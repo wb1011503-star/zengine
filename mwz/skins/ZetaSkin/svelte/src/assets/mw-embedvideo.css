@@ -68,6 +68,7 @@
 }
 
 .mw-parser-output .embedvideo-playlist-details {
+  @apply text-muted-foreground;
   font-size: 0.875em;
 
   .embedvideo-playlist-position {
@@ -80,20 +81,19 @@
   max-height: 15rem;
   overflow-y: auto;
   margin: 0;
-  padding-inline-start: 2rem;
-  list-style: decimal;
+  padding: 0;
+  list-style: none;
 
   > li::before {
     content: none;
   }
 
-  > li[data-playing] {
-    &::marker {
-      content: '▶  ';
-    }
+  > li[data-playing] > button {
+    @apply rounded-md bg-accent;
 
-    > button {
-      @apply rounded-md bg-accent;
+    &::before {
+      content: '▶';
+      @apply text-accent-foreground;
     }
   }
 
@@ -107,6 +107,14 @@
     text-align: start;
     cursor: pointer;
     overflow-wrap: anywhere;
+
+    &::before {
+      content: counter(list-item);
+      flex: 0 0 1.125rem;
+      text-align: center;
+      @apply text-xs text-muted-foreground;
+      font-variant-numeric: tabular-nums;
+    }
 
     > .embedvideo-playlist-preview {
       position: relative;
