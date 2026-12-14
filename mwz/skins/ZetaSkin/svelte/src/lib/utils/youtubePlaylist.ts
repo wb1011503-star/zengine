@@ -130,7 +130,9 @@ async function addPlaylist(figure: HTMLElement) {
     const label = copied ? '재생목록 주소 복사됨' : '재생목록 주소 복사'
     copyLink.setAttribute('aria-label', label)
     copyLink.title = label
-    copyLink.replaceChildren(createIcon(copied ? mdiCheck : mdiContentCopy))
+    const icon = createIcon(copied ? mdiCheck : mdiContentCopy)
+    if (copied) icon.classList.add('text-green-700', 'dark:text-green-400')
+    copyLink.replaceChildren(icon)
   }
 
   let copyTimer: number | undefined
