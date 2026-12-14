@@ -38,61 +38,76 @@ class RestPlaylist extends SimpleHandler
         }
 
         $cache = MediaWikiServices::getInstance()->getMainWANObjectCache();
-        $result = $cache->getWithSetCallback(
-            $cache->makeKey('zeta-youtube-playlist', 'v3', $id),
-            3600,
-            function ($oldValue, &$ttl) use ($id) {
-                $apiKey = getenv('YOUTUBE_API_KEY');
-                if (!$apiKey) {
-                    throw new HttpException('YouTube playlist lookup is unavailable', 503);
-                }
+        $retryAfter = null;
+        try {
+            $result = $cache->getWithSetCallback(
+                $cache->makeKey('zeta-youtube-playlist', 'v3', $id),
+                3600,
+                function ($oldValue, &$ttl) use ($id, &$retryAfter) {
+                    $apiKey = getenv('YOUTUBE_API_KEY');
+                    if (!$apiKey) {
+                        throw new HttpException('YouTube playlist lookup is unavailable', 503);
+                    }
 
-                $store = $this->rateLimitStore();
-                $client = hash('sha256', (string) RequestContext::getMain()->getRequest()->getIP());
-                $this->enforceLimit(
-                    $store->makeKey('youtube-playlist-refreshes', $client, (string) intdiv(time(), 60)),
-                    120,
-                    self::MAX_REFRESHES_PER_MINUTE
-                );
-                $this->enforceLimit(
-                    $store->makeKey('youtube-playlist-refreshes-day', $client, $this->pacificDay()),
-                    172800,
-                    self::MAX_REFRESHES_PER_DAY
-                );
+                    try {
+                        $store = $this->rateLimitStore();
+                        $client = hash('sha256', (string) RequestContext::getMain()->getRequest()->getIP());
+                        $now = time();
+                        $this->enforceLimit(
+                            $store->makeKey('youtube-playlist-refreshes', $client, (string) intdiv($now, 60)),
+                            120,
+                            self::MAX_REFRESHES_PER_MINUTE,
+                            60 - ($now % 60),
+                            $retryAfter
+                        );
+                        $this->enforceLimit(
+                            $store->makeKey('youtube-playlist-refreshes-day', $client, $this->pacificDay()),
+                            172800,
+                            self::MAX_REFRESHES_PER_DAY
+                        );
 
-                try {
-                    $metadata = $this->fetchPage('playlists', [
-                        'id' => $id,
-                        'part' => 'snippet',
-                        'fields' => 'items(snippet(title,channelTitle))',
-                    ], $apiKey)['items'][0]['snippet'] ?? null;
+                        $metadata = $this->fetchPage('playlists', [
+                            'id' => $id,
+                            'part' => 'snippet',
+                            'fields' => 'items(snippet(title,channelTitle))',
+                        ], $apiKey)['items'][0]['snippet'] ?? null;
 
-                    if ($metadata !== null) {
-                        $items = $this->withVideoDetails($this->fetchItems($id, $apiKey), $apiKey, $ttl);
-                        if ($items) {
-                            return [
-                                'title' => $metadata['title'] ?? null,
-                                'owner' => $metadata['channelTitle'] ?? null,
-                                'items' => $items,
-                            ];
+                        if ($metadata !== null) {
+                            $items = $this->withVideoDetails($this->fetchItems($id, $apiKey), $apiKey, $ttl);
+                            if ($items) {
+                                return [
+                                    'title' => $metadata['title'] ?? null,
+                                    'owner' => $metadata['channelTitle'] ?? null,
+                                    'items' => $items,
+                                ];
+                            }
                         }
+                    } catch (HttpException $e) {
+                        if (is_array($oldValue) && !empty($oldValue['items'])) {
+                            $ttl = self::FAILED_LOOKUP_TTL;
+                            return $oldValue;
+                        }
+                        if ($e->getCode() !== 502) {
+                            throw $e;
+                        }
+                        $ttl = self::FAILED_LOOKUP_TTL;
+                        return self::EMPTY_PLAYLIST;
                     }
-                } catch (HttpException $e) {
-                    if ($e->getCode() !== 502) {
-                        throw $e;
-                    }
-                    $ttl = self::FAILED_LOOKUP_TTL;
-                    if (is_array($oldValue) && !empty($oldValue['items'])) {
-                        return $oldValue;
-                    }
-                    return self::EMPTY_PLAYLIST;
-                }
 
-                $ttl = self::FAILED_LOOKUP_TTL;
-                return self::EMPTY_PLAYLIST;
-            },
-            ['lockTSE' => 30, 'staleTTL' => self::STALE_TTL, 'busyValue' => self::BUSY_SENTINEL, 'hotTTR' => 0]
-        );
+                    $ttl = self::FAILED_LOOKUP_TTL;
+                    return self::EMPTY_PLAYLIST;
+                },
+                ['lockTSE' => self::STALE_TTL, 'staleTTL' => self::STALE_TTL, 'busyValue' => self::BUSY_SENTINEL, 'hotTTR' => 0]
+            );
+        } catch (HttpException $e) {
+            if ($e->getCode() === 429 && $retryAfter !== null) {
+                $response = $this->getResponseFactory()->createJson(['message' => $e->getMessage()]);
+                $response->setStatus(429);
+                $response->setHeader('Retry-After', (string) $retryAfter);
+                return $response;
+            }
+            throw $e;
+        }
 
         if ($result === self::BUSY_SENTINEL) {
             $response = $this->getResponseFactory()->createJson(['message' => 'YouTube playlist lookup is in progress']);
@@ -114,13 +129,21 @@ class RestPlaylist extends SimpleHandler
         return MediaWikiServices::getInstance()->getObjectCacheFactory()->getInstance('redis-persist');
     }
 
-    private function enforceLimit(string $key, int $ttl, int $limit): void
-    {
+    private function enforceLimit(
+        string $key,
+        int $ttl,
+        int $limit,
+        ?int $retryAfterSeconds = null,
+        ?int &$retryAfter = null
+    ): void {
         $count = $this->rateLimitStore()->incrWithInit($key, $ttl, 1, 1);
         if ($count === false) {
             throw new HttpException('YouTube playlist rate limit is unavailable', 503);
         }
         if ($count > $limit) {
+            if ($retryAfterSeconds !== null) {
+                $retryAfter = max(1, $retryAfterSeconds);
+            }
             throw new HttpException('YouTube playlist lookup limit reached', 429);
         }
     }

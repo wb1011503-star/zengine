@@ -76,10 +76,11 @@ async function fetchPlaylist(id: string): Promise<PlaylistResponse> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const response = await fetch(url)
     if (response.ok) return await response.json() as PlaylistResponse
-    const retryable = response.status === 429 || (response.status === 503 && response.headers.has('Retry-After'))
+    const retryAfterHeader = response.headers.get('Retry-After')
+    const retryable = (response.status === 429 || response.status === 503) && retryAfterHeader !== null
     if (!retryable || attempt === 2) throw new Error('YouTube playlist lookup failed')
-    const retryAfter = Number.parseFloat(response.headers.get('Retry-After') ?? '')
-    const delaySeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 10) : 2
+    const retryAfter = Number.parseFloat(retryAfterHeader)
+    const delaySeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 60) : 2
     await new Promise(resolve => window.setTimeout(resolve, delaySeconds * 1000))
   }
   throw new Error('YouTube playlist lookup failed')

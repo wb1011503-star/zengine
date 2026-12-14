@@ -179,4 +179,52 @@ describe('YouTube playlist embed', () => {
     await vi.waitFor(() => expect(document.querySelectorAll('.embedvideo-playlist li')).toHaveLength(1))
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
+
+  it('retries 429 Retry-After responses before rendering the playlist', async () => {
+    document.body.innerHTML = `
+      <div class="mw-parser-output">
+        <figure class="embedvideo" data-service="youtubeplaylist">
+          <div class="embedvideo-wrapper">
+            <iframe class="embedvideo-player" src="https://www.youtube-nocookie.com/embed/videoseries?list=PLRetry429Test"></iframe>
+          </div>
+        </figure>
+      </div>
+    `
+    vi.stubGlobal('ResizeObserver', class { observe() {} })
+    vi.stubGlobal('YT', { Player: MockPlayer, PlayerState: { PLAYING: 1, BUFFERING: 3 } })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('', { status: 429, headers: { 'Retry-After': '0.001' } }))
+      .mockResolvedValueOnce(Response.json({
+        title: 'Retried 429 playlist',
+        owner: 'Test channel',
+        items: [{ title: 'First', videoId: 't3CFKjPTC5U' }],
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    mountYouTubeEmbeds()
+    await vi.waitFor(() => expect(document.querySelectorAll('.embedvideo-playlist li')).toHaveLength(1))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry 429 responses without Retry-After', async () => {
+    document.body.innerHTML = `
+      <div class="mw-parser-output">
+        <figure class="embedvideo" data-service="youtubeplaylist">
+          <div class="embedvideo-wrapper">
+            <iframe class="embedvideo-player" src="https://www.youtube-nocookie.com/embed/videoseries?list=PLNoRetry429Test"></iframe>
+          </div>
+        </figure>
+      </div>
+    `
+    vi.stubGlobal('ResizeObserver', class { observe() {} })
+    vi.stubGlobal('YT', { Player: MockPlayer, PlayerState: { PLAYING: 1, BUFFERING: 3 } })
+    const fetchMock = vi.fn().mockResolvedValue(new Response('', { status: 429 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    mountYouTubeEmbeds()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('.embedvideo-playlist')).toBeNull()
+  })
 })
