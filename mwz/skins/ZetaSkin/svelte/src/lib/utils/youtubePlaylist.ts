@@ -1,6 +1,7 @@
-import { mdiOpenInNew } from '@mdi/js'
+import { mdiContentCopy, mdiOpenInNew } from '@mdi/js'
 
 import { buttonVariants } from '#shared/ui/CButton.svelte'
+import { showToast } from '#shared/ui/toast/toast.ts'
 
 interface PlaylistItem {
   title: string
@@ -82,6 +83,18 @@ function formatDuration(totalSeconds: number) {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`
 }
 
+function createIcon(iconPath: string) {
+  const svgNamespace = 'http://www.w3.org/2000/svg'
+  const icon = document.createElementNS(svgNamespace, 'svg')
+  icon.setAttribute('viewBox', '0 0 24 24')
+  icon.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS(svgNamespace, 'path')
+  path.setAttribute('d', iconPath)
+  path.setAttribute('fill', 'currentColor')
+  icon.append(path)
+  return icon
+}
+
 async function addPlaylist(figure: HTMLElement) {
   const iframe = figure.querySelector<HTMLIFrameElement>('.embedvideo-player[src]')
   const player = iframe?.closest('.embedvideo-wrapper')
@@ -109,16 +122,23 @@ async function addPlaylist(figure: HTMLElement) {
   playlistLink.setAttribute('aria-label', 'YouTube에서 재생목록 열기 (새 창)')
   playlistLink.title = 'YouTube에서 재생목록 열기 (새 창)'
 
-  const svgNamespace = 'http://www.w3.org/2000/svg'
-  const icon = document.createElementNS(svgNamespace, 'svg')
-  icon.setAttribute('viewBox', '0 0 24 24')
-  icon.setAttribute('aria-hidden', 'true')
-  const path = document.createElementNS(svgNamespace, 'path')
-  path.setAttribute('d', mdiOpenInNew)
-  path.setAttribute('fill', 'currentColor')
-  icon.append(path)
-  playlistLink.append(icon)
-  header.append(heading, playlistLink)
+  playlistLink.append(createIcon(mdiOpenInNew))
+
+  const copyLink = document.createElement('button')
+  copyLink.type = 'button'
+  copyLink.className = playlistLink.className
+  copyLink.setAttribute('aria-label', '재생목록 주소 복사')
+  copyLink.title = '재생목록 주소 복사'
+  copyLink.append(createIcon(mdiContentCopy))
+  copyLink.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(playlistLink.href)
+      showToast('재생목록 주소를 복사했습니다.')
+    } catch {
+      showToast('재생목록 주소를 복사할 수 없습니다.')
+    }
+  })
+  header.append(heading, playlistLink, copyLink)
 
   const details = document.createElement('div')
   details.className = 'embedvideo-playlist-details'
