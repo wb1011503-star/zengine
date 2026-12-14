@@ -87,8 +87,14 @@
     content: none;
   }
 
-  > li[data-playing]::marker {
-    content: '▶  ';
+  > li[data-playing] {
+    &::marker {
+      content: '▶  ';
+    }
+
+    > button {
+      @apply rounded-md bg-accent;
+    }
   }
 
   button {
