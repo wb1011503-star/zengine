@@ -78,7 +78,8 @@
 
 .mw-parser-output .embedvideo-playlist-panel {
   @apply rounded-lg border border-border;
-  flex: 0 1 min(var(--embedvideo-playlist-width), 100%);
+  flex: 1 1 min(240px, 100%);
+  max-width: var(--embedvideo-playlist-width);
   min-width: 0;
   overflow: hidden;
 }
