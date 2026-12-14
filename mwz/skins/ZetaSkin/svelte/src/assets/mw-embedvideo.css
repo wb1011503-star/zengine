@@ -1,0 +1,45 @@
+/* EmbedVideo embeds (YouTube, YouTube playlists, Vimeo).
+ *
+ * EmbedVideo renders a fixed-size figure, e.g.
+ *   <figure class="embedvideo" data-service="youtubeplaylist"
+ *           style="width: 640px;">
+ *     <div class="embedvideo-wrapper" style="width: 640px; height: 360px;">
+ *       ...
+ *     </div>
+ *   </figure>
+ * Its own stylesheet caps the figure at max-width: 100%, but the wrapper
+ * keeps its inline height, so on narrow screens the player area stays
+ * 360px tall while shrinking in width. Deriving the wrapper height from
+ * its width keeps the 16:9 ratio at any container size, while still
+ * honouring the width an editor asked for on wide screens.
+ */
+.mw-parser-output figure.embedvideo[data-service='youtube'],
+.mw-parser-output figure.embedvideo[data-service='youtubeplaylist'],
+.mw-parser-output figure.embedvideo[data-service='vimeo'] {
+  max-width: 100%;
+
+  .embedvideo-wrapper {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 16 / 9;
+  }
+}
+
+/* Playlists are usually the main listening content of an album article,
+ * so present them as a centred card instead of an inline figure.
+ * Explicit left/right alignment chosen by an editor still wins.
+ */
+.mw-parser-output
+  figure.embedvideo[data-service='youtubeplaylist']:not(.mw-halign-left):not(
+    .mw-halign-right
+  ) {
+  display: block;
+  margin: 1em auto;
+
+  .embedvideo-wrapper {
+    overflow: hidden;
+    border-radius: 8px;
+    background: #000;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  }
+}
