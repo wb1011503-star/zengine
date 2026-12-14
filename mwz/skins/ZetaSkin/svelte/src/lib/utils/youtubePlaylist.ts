@@ -202,6 +202,9 @@ async function addPlaylist(figure: HTMLElement) {
     list.append(row)
   })
   panel.append(header, list)
+  if (figure.style.width) {
+    figure.style.setProperty('--embedvideo-player-width', figure.style.width)
+  }
   player.after(panel)
 
   const api = await loadYouTubeAPI()

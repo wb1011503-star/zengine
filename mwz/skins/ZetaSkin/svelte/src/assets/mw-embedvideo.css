@@ -42,13 +42,22 @@
 
 /* Wrap within the figure so narrow articles and mobile screens stack the list. */
 .mw-parser-output figure.embedvideo[data-service='youtubeplaylist']:has(> .embedvideo-playlist-panel) {
+  --embedvideo-playlist-width: 400px;
+  --embedvideo-playlist-gap: 0.75rem;
+
+  /* EmbedVideo's inline width applies to the video, with room added for the list. */
+  width: calc(
+    var(--embedvideo-player-width, 640px) + var(--embedvideo-playlist-width) + var(--embedvideo-playlist-gap)
+  ) !important;
+  aspect-ratio: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 0.75rem;
+  justify-content: center;
+  gap: var(--embedvideo-playlist-gap);
 
   > .embedvideo-wrapper {
-    flex: 3 1 min(22rem, 100%);
+    flex: 0 1 min(var(--embedvideo-player-width, 640px), 100%);
     min-width: 0;
   }
 
@@ -59,7 +68,7 @@
 
 .mw-parser-output .embedvideo-playlist-panel {
   @apply rounded-lg border border-border;
-  flex: 2 1 min(14rem, 100%);
+  flex: 0 1 min(var(--embedvideo-playlist-width), 100%);
   min-width: 0;
   overflow: hidden;
 }
@@ -76,8 +85,7 @@
 }
 
 .mw-parser-output .embedvideo-playlist-details {
-  @apply text-muted-foreground;
-  font-size: 0.875em;
+  @apply text-xs text-muted-foreground;
 
   .embedvideo-playlist-position {
     white-space: nowrap;
