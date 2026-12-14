@@ -1,18 +1,3 @@
-/* EmbedVideo embeds (YouTube playlists).
- *
- * EmbedVideo renders a fixed-size figure, e.g.
- *   <figure class="embedvideo" data-service="youtubeplaylist"
- *           style="width: 640px;">
- *     <div class="embedvideo-wrapper" style="width: 640px; height: 360px;">
- *       ...
- *     </div>
- *   </figure>
- * Its own stylesheet caps the figure at max-width: 100%, but the wrapper
- * keeps its inline height, so on narrow screens the player area stays
- * 360px tall while shrinking in width. Deriving the wrapper height from
- * its width keeps the 16:9 ratio at any container size, while still
- * honouring the width an editor asked for on wide screens.
- */
 .mw-parser-output figure.embedvideo[data-service='youtubeplaylist'] {
   max-width: 100%;
 
@@ -23,10 +8,6 @@
   }
 }
 
-/* Playlists are usually the main listening content of an album article,
- * so present them as a centred card instead of an inline figure.
- * Explicit left/right alignment chosen by an editor still wins.
- */
 .mw-parser-output
   figure.embedvideo[data-service='youtubeplaylist']:not(:where(.mw-halign-left, .mw-halign-right)) {
   display: block;
@@ -42,12 +23,10 @@
   }
 }
 
-/* Wrap within the figure so narrow articles and mobile screens stack the list. */
 .mw-parser-output figure.embedvideo[data-service='youtubeplaylist']:has(> .embedvideo-playlist-panel) {
   --embedvideo-playlist-width: 400px;
   --embedvideo-playlist-gap: 0.75rem;
 
-  /* EmbedVideo's inline width applies to the video, with room added for the list. */
   width: calc(
     var(--embedvideo-player-width, 640px) + var(--embedvideo-playlist-width) + var(--embedvideo-playlist-gap)
   ) !important;
@@ -76,7 +55,6 @@
   overflow: hidden;
 }
 
-/* In a shared row, let the 16:9 player determine the panel height. */
 .mw-parser-output figure[data-playlist-side-by-side] > .embedvideo-playlist-panel {
   align-self: stretch;
   contain: size;
