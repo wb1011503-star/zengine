@@ -45,9 +45,7 @@ wfLoadExtension('SimpleMermaid');
 wfLoadExtension('TemplateStyles');
 wfLoadExtension('ZetaExtension');
 
-// EmbedVideo: remember consent per service so playlist embeds load
-// without a click on every page. Trade-off: after the first consent,
-// embeds of that service load automatically. See docs/youtube-playlist.md.
+// Render embedded players without the per-video consent prompt.
 $wgEmbedVideoRequireConsent = false;
 
 $wgOAuth2PrivateKey = '/run/secrets/oauth2/private.key';
