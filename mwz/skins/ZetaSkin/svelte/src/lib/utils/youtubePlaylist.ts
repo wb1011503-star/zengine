@@ -1,4 +1,4 @@
-import { mdiContentCopy } from '@mdi/js'
+import { mdiCheck, mdiContentCopy } from '@mdi/js'
 
 import { buttonVariants } from '#shared/ui/CButton.svelte'
 import { showToast } from '#shared/ui/toast/toast.ts'
@@ -126,13 +126,21 @@ async function addPlaylist(figure: HTMLElement) {
   const copyLink = document.createElement('button')
   copyLink.type = 'button'
   copyLink.className = `${buttonVariants({ variant: 'ghost', size: 'icon-xs' })} embedvideo-playlist-copy`
-  copyLink.setAttribute('aria-label', '재생목록 주소 복사')
-  copyLink.title = '재생목록 주소 복사'
-  copyLink.append(createIcon(mdiContentCopy))
+  function showCopyState(copied: boolean) {
+    const label = copied ? '재생목록 주소 복사됨' : '재생목록 주소 복사'
+    copyLink.setAttribute('aria-label', label)
+    copyLink.title = label
+    copyLink.replaceChildren(createIcon(copied ? mdiCheck : mdiContentCopy))
+  }
+
+  let copyTimer: number | undefined
+  showCopyState(false)
   copyLink.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(playlistLink.href)
-      showToast('재생목록 주소를 복사했습니다.')
+      showCopyState(true)
+      window.clearTimeout(copyTimer)
+      copyTimer = window.setTimeout(() => showCopyState(false), 1500)
     } catch {
       showToast('재생목록 주소를 복사할 수 없습니다.')
     }
