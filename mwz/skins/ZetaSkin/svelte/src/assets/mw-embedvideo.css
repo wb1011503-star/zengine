@@ -70,6 +70,10 @@
     content: none;
   }
 
+  > li[data-playing]::marker {
+    content: '▶  ';
+  }
+
   button {
     display: inline-flex;
     align-items: center;

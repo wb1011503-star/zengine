@@ -8,6 +8,47 @@ interface PlaylistResponse {
   items: PlaylistItem[]
 }
 
+interface YouTubePlayer {
+  getPlaylist: () => string[] | undefined
+  getPlaylistIndex: () => number
+  playVideoAt: (index: number) => void
+}
+
+interface YouTubeAPI {
+  PlayerState: { PLAYING: number, BUFFERING: number }
+  Player: new (iframe: HTMLIFrameElement, options: {
+    events: {
+      onReady: (event: { target: YouTubePlayer }) => void
+      onStateChange: (event: { target: YouTubePlayer, data: number }) => void
+    }
+  }) => YouTubePlayer
+}
+
+const youtubeWindow = window as Window & {
+  YT?: YouTubeAPI
+  onYouTubeIframeAPIReady?: () => void
+}
+let youtubeAPI: Promise<YouTubeAPI> | undefined
+
+function loadYouTubeAPI() {
+  const { YT } = youtubeWindow
+  if (YT?.Player) return Promise.resolve(YT)
+
+  youtubeAPI ??= new Promise<YouTubeAPI>((resolve, reject) => {
+    const previousReady = youtubeWindow.onYouTubeIframeAPIReady
+    youtubeWindow.onYouTubeIframeAPIReady = () => {
+      if (youtubeWindow.YT?.Player) resolve(youtubeWindow.YT)
+      else reject(new Error('YouTube IFrame API did not initialize'))
+      previousReady?.()
+    }
+    const script = document.createElement('script')
+    script.src = 'https://www.youtube.com/iframe_api'
+    script.addEventListener('error', () => reject(new Error('Could not load the YouTube IFrame API')), { once: true })
+    document.head.append(script)
+  })
+  return youtubeAPI
+}
+
 const playlists = new Map<string, Promise<PlaylistItem[]>>()
 
 function getItems(id: string) {
@@ -44,6 +85,9 @@ async function addPlaylist(figure: HTMLElement) {
   list.className = 'embedvideo-playlist'
   list.setAttribute('aria-label', 'YouTube 재생목록')
 
+  let activeRow: Element | undefined
+  let youtubePlayer: YouTubePlayer | undefined
+
   items.forEach(({ title, videoId, thumbnailUrl }, index) => {
     const row = document.createElement('li')
     const button = document.createElement('button')
@@ -62,7 +106,13 @@ async function addPlaylist(figure: HTMLElement) {
     label.textContent = title
     button.append(label)
     button.addEventListener('click', () => {
-      const selected = new URL(source)
+      const playingOrder = youtubePlayer?.getPlaylist()
+      const playingIndex = playingOrder?.[index] === videoId ? index : playingOrder?.indexOf(videoId)
+      if (youtubePlayer && playingIndex !== undefined && playingIndex >= 0) {
+        youtubePlayer.playVideoAt(playingIndex)
+        return
+      }
+      const selected = new URL(iframe.src)
       selected.pathname = `/embed/${videoId}`
       selected.searchParams.set('index', String(index + 1))
       selected.searchParams.set('autoplay', '1')
@@ -72,6 +122,35 @@ async function addPlaylist(figure: HTMLElement) {
     list.append(row)
   })
   player.after(list)
+
+  const api = await loadYouTubeAPI()
+  const controlledSource = new URL(iframe.src)
+  controlledSource.searchParams.set('enablejsapi', '1')
+  controlledSource.searchParams.set('origin', window.location.origin)
+  iframe.src = controlledSource.href
+
+  new api.Player(iframe, {
+    events: {
+      onReady: ({ target }) => { youtubePlayer = target },
+      onStateChange: ({ target, data }) => {
+        if (data === api.PlayerState.BUFFERING) return
+
+        activeRow?.removeAttribute('data-playing')
+        activeRow?.firstElementChild?.removeAttribute('aria-current')
+        activeRow = undefined
+        if (data !== api.PlayerState.PLAYING) return
+
+        const index = target.getPlaylistIndex()
+        const videoId = target.getPlaylist()?.[index]
+        if (!videoId) return
+
+        const rowIndex = items[index]?.videoId === videoId ? index : items.findIndex(item => item.videoId === videoId)
+        activeRow = list.children[rowIndex]
+        activeRow?.setAttribute('data-playing', '')
+        activeRow?.firstElementChild?.setAttribute('aria-current', 'true')
+      },
+    },
+  })
 }
 
 export function mountYouTubePlaylists() {
