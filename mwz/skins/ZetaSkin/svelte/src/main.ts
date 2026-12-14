@@ -21,11 +21,13 @@ import { setTrackingGate } from '#shared/stores/trackingStore.ts'
 import { runVisibleHeightsUpdater } from '#lib/utils/runVisibleHeightsUpdater.ts'
 
 import { mountRunbox } from './components/runbox/runbox'
+import { mountYouTubePlaylists } from '#lib/utils/youtubePlaylist.ts'
 
 setTrackingGate(() => window.RLCONF?.wgAction === 'view' && (window.RLCONF?.wgUserId ?? 0) === 0 && (window.RLCONF?.wgArticleId ?? 0) > 0)
 
 runVisibleHeightsUpdater()
 mountRunbox()
+mountYouTubePlaylists()
 shortcutForPageButtons()
 wikitableScroll()
 setupWikiCompatibility()

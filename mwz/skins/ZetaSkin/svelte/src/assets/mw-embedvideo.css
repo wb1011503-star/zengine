@@ -1,4 +1,4 @@
-/* EmbedVideo embeds (YouTube, YouTube playlists, Vimeo).
+/* EmbedVideo embeds (YouTube playlists).
  *
  * EmbedVideo renders a fixed-size figure, e.g.
  *   <figure class="embedvideo" data-service="youtubeplaylist"
@@ -13,9 +13,7 @@
  * its width keeps the 16:9 ratio at any container size, while still
  * honouring the width an editor asked for on wide screens.
  */
-.mw-parser-output figure.embedvideo[data-service='youtube'],
-.mw-parser-output figure.embedvideo[data-service='youtubeplaylist'],
-.mw-parser-output figure.embedvideo[data-service='vimeo'] {
+.mw-parser-output figure.embedvideo[data-service='youtubeplaylist'] {
   max-width: 100%;
 
   .embedvideo-wrapper {
@@ -41,5 +39,21 @@
     border-radius: 8px;
     background: #000;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  }
+}
+
+.mw-parser-output .embedvideo-playlist {
+  max-height: 15rem;
+  overflow-y: auto;
+  margin: 0.5rem 0;
+  padding-inline-start: 2rem;
+  list-style: decimal;
+
+  button {
+    display: block;
+    width: 100%;
+    padding: 0.35rem;
+    text-align: start;
+    cursor: pointer;
   }
 }

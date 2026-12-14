@@ -1,0 +1,70 @@
+interface PlaylistItem {
+  title: string
+  videoId: string
+}
+
+interface PlaylistResponse {
+  items: PlaylistItem[]
+}
+
+const playlists = new Map<string, Promise<PlaylistItem[]>>()
+
+function getItems(id: string) {
+  const existing = playlists.get(id)
+  if (existing) return existing
+
+  const request = fetch(`/w/rest.php/youtube/playlist/${encodeURIComponent(id)}`)
+    .then(async (response) => {
+      if (!response.ok) throw new Error('YouTube playlist lookup failed')
+      const data: PlaylistResponse = await response.json()
+      return data.items
+    })
+    .catch((error: unknown) => {
+      playlists.delete(id)
+      throw error
+    })
+  playlists.set(id, request)
+  return request
+}
+
+async function addPlaylist(figure: HTMLElement) {
+  const iframe = figure.querySelector<HTMLIFrameElement>('.embedvideo-player[src]')
+  if (!iframe) return
+
+  const source = new URL(iframe.src)
+  const id = source.searchParams.get('list')
+  if (!id || source.hostname !== 'www.youtube-nocookie.com') return
+
+  const items = await getItems(id)
+  if (!items.length) return
+
+  const list = document.createElement('ol')
+  list.className = 'embedvideo-playlist'
+  list.setAttribute('aria-label', 'YouTube 재생목록')
+
+  items.forEach(({ title, videoId }, index) => {
+    const row = document.createElement('li')
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = title
+    button.addEventListener('click', () => {
+      const selected = new URL(source)
+      selected.pathname = `/embed/${videoId}`
+      selected.searchParams.set('index', String(index + 1))
+      selected.searchParams.set('autoplay', '1')
+      iframe.src = selected.href
+    })
+    row.append(button)
+    list.append(row)
+  })
+  figure.append(list)
+}
+
+export function mountYouTubePlaylists() {
+  document.querySelectorAll<HTMLElement>('.mw-parser-output figure.embedvideo[data-service="youtubeplaylist"]')
+    .forEach((figure) => {
+      void addPlaylist(figure).catch(() => {
+        // The embedded player still works when playlist metadata is unavailable.
+      })
+    })
+}
