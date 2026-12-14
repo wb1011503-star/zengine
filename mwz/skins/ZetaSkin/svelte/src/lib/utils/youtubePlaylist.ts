@@ -96,7 +96,10 @@ async function addPlaylist(figure: HTMLElement) {
   const header = document.createElement('div')
   header.className = 'embedvideo-playlist-header'
   const heading = document.createElement('strong')
-  heading.textContent = title || 'YouTube 재생목록'
+  const titleLink = document.createElement('a')
+  titleLink.href = `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`
+  titleLink.textContent = title || 'YouTube 재생목록'
+  heading.append(titleLink)
   header.append(heading)
 
   const details = document.createElement('div')
