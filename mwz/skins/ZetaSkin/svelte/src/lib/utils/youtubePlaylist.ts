@@ -1,3 +1,5 @@
+import { mdiGhost } from '@mdi/js'
+
 interface PlaylistItem {
   title: string
   videoId: string
@@ -96,11 +98,23 @@ async function addPlaylist(figure: HTMLElement) {
   const header = document.createElement('div')
   header.className = 'embedvideo-playlist-header'
   const heading = document.createElement('strong')
-  const titleLink = document.createElement('a')
-  titleLink.href = `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`
-  titleLink.textContent = title || 'YouTube 재생목록'
-  heading.append(titleLink)
-  header.append(heading)
+  heading.textContent = title || 'YouTube 재생목록'
+  const playlistLink = document.createElement('a')
+  playlistLink.href = `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`
+  playlistLink.className = 'embedvideo-playlist-link'
+  playlistLink.setAttribute('aria-label', 'YouTube에서 재생목록 열기')
+  playlistLink.title = 'YouTube에서 재생목록 열기'
+
+  const svgNamespace = 'http://www.w3.org/2000/svg'
+  const icon = document.createElementNS(svgNamespace, 'svg')
+  icon.setAttribute('viewBox', '0 0 24 24')
+  icon.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS(svgNamespace, 'path')
+  path.setAttribute('d', mdiGhost)
+  path.setAttribute('fill', 'currentColor')
+  icon.append(path)
+  playlistLink.append(icon)
+  header.append(heading, playlistLink)
 
   const details = document.createElement('div')
   details.className = 'embedvideo-playlist-details'

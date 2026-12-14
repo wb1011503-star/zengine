@@ -67,6 +67,18 @@
   overflow-wrap: anywhere;
 }
 
+.mw-parser-output .embedvideo-playlist-link {
+  @apply text-muted-foreground hover:text-foreground;
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  vertical-align: -0.1em;
+
+  > svg {
+    width: 0.9em;
+    height: 0.9em;
+  }
+}
+
 .mw-parser-output .embedvideo-playlist-details {
   @apply text-muted-foreground;
   font-size: 0.875em;
@@ -89,7 +101,8 @@
   }
 
   > li[data-playing] > button {
-    @apply rounded-md bg-accent;
+    @apply rounded-md;
+    background-color: color-mix(in oklab, var(--color-destructive) 12%, transparent);
 
     &::before {
       content: '▶';
@@ -100,17 +113,18 @@
   button {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.3rem;
     vertical-align: middle;
     width: 100%;
     padding: 0.35rem;
+    padding-inline-start: 0.15rem;
     text-align: start;
     cursor: pointer;
     overflow-wrap: anywhere;
 
     &::before {
       content: counter(list-item);
-      flex: 0 0 1.125rem;
+      flex: 0 0 1rem;
       text-align: center;
       @apply text-xs text-muted-foreground;
       font-variant-numeric: tabular-nums;
