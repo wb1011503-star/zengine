@@ -2,9 +2,12 @@ interface PlaylistItem {
   title: string
   videoId: string
   thumbnailUrl?: string | null
+  durationSeconds?: number | null
 }
 
 interface PlaylistResponse {
+  title: string | null
+  owner: string | null
   items: PlaylistItem[]
 }
 
@@ -49,17 +52,16 @@ function loadYouTubeAPI() {
   return youtubeAPI
 }
 
-const playlists = new Map<string, Promise<PlaylistItem[]>>()
+const playlists = new Map<string, Promise<PlaylistResponse>>()
 
-function getItems(id: string) {
+function getPlaylist(id: string) {
   const existing = playlists.get(id)
   if (existing) return existing
 
   const request = fetch(`/w/rest.php/youtube/playlist/${encodeURIComponent(id)}`)
     .then(async (response) => {
       if (!response.ok) throw new Error('YouTube playlist lookup failed')
-      const data: PlaylistResponse = await response.json()
-      return data.items
+      return await response.json() as PlaylistResponse
     })
     .catch((error: unknown) => {
       playlists.delete(id)
@@ -67,6 +69,13 @@ function getItems(id: string) {
     })
   playlists.set(id, request)
   return request
+}
+
+function formatDuration(totalSeconds: number) {
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor(totalSeconds / 60) % 60
+  const seconds = String(totalSeconds % 60).padStart(2, '0')
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`
 }
 
 async function addPlaylist(figure: HTMLElement) {
@@ -78,29 +87,60 @@ async function addPlaylist(figure: HTMLElement) {
   const id = source.searchParams.get('list')
   if (!id || source.hostname !== 'www.youtube-nocookie.com') return
 
-  const items = await getItems(id)
+  const { title, owner, items } = await getPlaylist(id)
   if (!items.length) return
+
+  const panel = document.createElement('div')
+  panel.className = 'embedvideo-playlist-panel'
+
+  const header = document.createElement('div')
+  header.className = 'embedvideo-playlist-header'
+  const heading = document.createElement('strong')
+  heading.textContent = title || 'YouTube 재생목록'
+  header.append(heading)
+
+  const details = document.createElement('div')
+  details.className = 'embedvideo-playlist-details'
+  if (owner) details.append(`${owner} - `)
+  const position = document.createElement('span')
+  position.className = 'embedvideo-playlist-position'
+  function updatePosition(index: number) {
+    position.textContent = `${index + 1}/${items.length}`
+    position.setAttribute('aria-label', `전체 ${items.length}곡 중 ${index + 1}번째 곡`)
+  }
+  updatePosition(0)
+  details.append(position)
+  header.append(details)
 
   const list = document.createElement('ol')
   list.className = 'embedvideo-playlist'
-  list.setAttribute('aria-label', 'YouTube 재생목록')
+  list.setAttribute('aria-label', heading.textContent)
 
   let activeRow: Element | undefined
   let youtubePlayer: YouTubePlayer | undefined
 
-  items.forEach(({ title, videoId, thumbnailUrl }, index) => {
+  items.forEach(({ title, videoId, thumbnailUrl, durationSeconds }, index) => {
     const row = document.createElement('li')
     const button = document.createElement('button')
     button.type = 'button'
     if (thumbnailUrl) {
+      const preview = document.createElement('span')
+      preview.className = 'embedvideo-playlist-preview'
       const thumbnail = document.createElement('img')
       thumbnail.src = thumbnailUrl
       thumbnail.alt = ''
       thumbnail.loading = 'lazy'
       thumbnail.width = 64
       thumbnail.height = 36
-      thumbnail.addEventListener('error', () => thumbnail.remove(), { once: true })
-      button.append(thumbnail)
+      thumbnail.addEventListener('error', () => preview.remove(), { once: true })
+      preview.append(thumbnail)
+      if (durationSeconds) {
+        const duration = document.createElement('span')
+        duration.className = 'embedvideo-playlist-duration'
+        duration.textContent = formatDuration(durationSeconds)
+        preview.append(duration)
+      }
+      button.append(preview)
     }
     const label = document.createElement('span')
     label.textContent = title
@@ -117,11 +157,13 @@ async function addPlaylist(figure: HTMLElement) {
       selected.searchParams.set('index', String(index + 1))
       selected.searchParams.set('autoplay', '1')
       iframe.src = selected.href
+      updatePosition(index)
     })
     row.append(button)
     list.append(row)
   })
-  player.after(list)
+  panel.append(header, list)
+  player.after(panel)
 
   const api = await loadYouTubeAPI()
   const controlledSource = new URL(iframe.src)
@@ -129,10 +171,24 @@ async function addPlaylist(figure: HTMLElement) {
   controlledSource.searchParams.set('origin', window.location.origin)
   iframe.src = controlledSource.href
 
+  function syncPosition(target: YouTubePlayer) {
+    const index = target.getPlaylistIndex()
+    const videoId = target.getPlaylist()?.[index]
+    if (!videoId) return -1
+
+    const rowIndex = items[index]?.videoId === videoId ? index : items.findIndex(item => item.videoId === videoId)
+    if (rowIndex >= 0) updatePosition(rowIndex)
+    return rowIndex
+  }
+
   new api.Player(iframe, {
     events: {
-      onReady: ({ target }) => { youtubePlayer = target },
+      onReady: ({ target }) => {
+        youtubePlayer = target
+        syncPosition(target)
+      },
       onStateChange: ({ target, data }) => {
+        const rowIndex = syncPosition(target)
         if (data === api.PlayerState.BUFFERING) return
 
         activeRow?.removeAttribute('data-playing')
@@ -140,11 +196,6 @@ async function addPlaylist(figure: HTMLElement) {
         activeRow = undefined
         if (data !== api.PlayerState.PLAYING) return
 
-        const index = target.getPlaylistIndex()
-        const videoId = target.getPlaylist()?.[index]
-        if (!videoId) return
-
-        const rowIndex = items[index]?.videoId === videoId ? index : items.findIndex(item => item.videoId === videoId)
         activeRow = list.children[rowIndex]
         activeRow?.setAttribute('data-playing', '')
         activeRow?.firstElementChild?.setAttribute('aria-current', 'true')

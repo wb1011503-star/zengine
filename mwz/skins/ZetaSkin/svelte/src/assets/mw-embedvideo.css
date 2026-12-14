@@ -41,7 +41,7 @@
 }
 
 /* Wrap within the figure so narrow articles and mobile screens stack the list. */
-.mw-parser-output figure.embedvideo[data-service='youtubeplaylist']:has(> .embedvideo-playlist) {
+.mw-parser-output figure.embedvideo[data-service='youtubeplaylist']:has(> .embedvideo-playlist-panel) {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -57,9 +57,26 @@
   }
 }
 
-.mw-parser-output .embedvideo-playlist {
+.mw-parser-output .embedvideo-playlist-panel {
   flex: 2 1 min(14rem, 100%);
   min-width: 0;
+}
+
+.mw-parser-output .embedvideo-playlist-header {
+  padding: 0.35rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.mw-parser-output .embedvideo-playlist-details {
+  font-size: 0.875em;
+
+  .embedvideo-playlist-position {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.mw-parser-output .embedvideo-playlist {
   max-height: 15rem;
   overflow-y: auto;
   margin: 0;
@@ -85,13 +102,33 @@
     cursor: pointer;
     overflow-wrap: anywhere;
 
-    > img {
+    > .embedvideo-playlist-preview {
+      position: relative;
       flex: none;
       width: 4rem;
-      height: auto;
-      aspect-ratio: 16 / 9;
+      overflow: hidden;
       border-radius: 0.25rem;
-      object-fit: cover;
+
+      > img {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 9;
+        object-fit: cover;
+      }
+    }
+
+    .embedvideo-playlist-duration {
+      position: absolute;
+      inset-block-end: 0.125rem;
+      inset-inline-end: 0.125rem;
+      padding-inline: 0.2rem;
+      border-radius: 0.125rem;
+      background: rgb(0 0 0 / 80%);
+      color: #fff;
+      font-size: 0.625rem;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
   }
 }
