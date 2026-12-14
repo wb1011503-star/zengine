@@ -71,10 +71,23 @@
   }
 
   button {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    vertical-align: middle;
     width: 100%;
     padding: 0.35rem;
     text-align: start;
     cursor: pointer;
+    overflow-wrap: anywhere;
+
+    > img {
+      flex: none;
+      width: 4rem;
+      height: auto;
+      aspect-ratio: 16 / 9;
+      border-radius: 0.25rem;
+      object-fit: cover;
+    }
   }
 }

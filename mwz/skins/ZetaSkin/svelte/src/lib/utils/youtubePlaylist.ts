@@ -1,6 +1,7 @@
 interface PlaylistItem {
   title: string
   videoId: string
+  thumbnailUrl?: string | null
 }
 
 interface PlaylistResponse {
@@ -43,11 +44,23 @@ async function addPlaylist(figure: HTMLElement) {
   list.className = 'embedvideo-playlist'
   list.setAttribute('aria-label', 'YouTube 재생목록')
 
-  items.forEach(({ title, videoId }, index) => {
+  items.forEach(({ title, videoId, thumbnailUrl }, index) => {
     const row = document.createElement('li')
     const button = document.createElement('button')
     button.type = 'button'
-    button.textContent = title
+    if (thumbnailUrl) {
+      const thumbnail = document.createElement('img')
+      thumbnail.src = thumbnailUrl
+      thumbnail.alt = ''
+      thumbnail.loading = 'lazy'
+      thumbnail.width = 64
+      thumbnail.height = 36
+      thumbnail.addEventListener('error', () => thumbnail.remove(), { once: true })
+      button.append(thumbnail)
+    }
+    const label = document.createElement('span')
+    label.textContent = title
+    button.append(label)
     button.addEventListener('click', () => {
       const selected = new URL(source)
       selected.pathname = `/embed/${videoId}`
