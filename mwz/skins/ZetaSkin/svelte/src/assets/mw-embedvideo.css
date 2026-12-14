@@ -58,11 +58,14 @@
 }
 
 .mw-parser-output .embedvideo-playlist-panel {
+  @apply rounded-lg border border-border;
   flex: 2 1 min(14rem, 100%);
   min-width: 0;
+  overflow: hidden;
 }
 
 .mw-parser-output .embedvideo-playlist-header {
+  @apply border-b border-border bg-muted;
   padding: 0.35rem 0.5rem;
   overflow-wrap: anywhere;
 }

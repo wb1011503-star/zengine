@@ -124,7 +124,7 @@ async function addPlaylist(figure: HTMLElement) {
 
   const copyLink = document.createElement('button')
   copyLink.type = 'button'
-  copyLink.className = `${buttonVariants({ variant: 'default', size: 'icon-xs' })} embedvideo-playlist-copy`
+  copyLink.className = `${buttonVariants({ variant: 'ghost', size: 'icon-xs' })} embedvideo-playlist-copy`
   copyLink.setAttribute('aria-label', '재생목록 주소 복사')
   copyLink.title = '재생목록 주소 복사'
   copyLink.append(createIcon(mdiContentCopy))
