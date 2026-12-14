@@ -31,14 +31,21 @@
   --embedvideo-playlist-width: 400px;
   --embedvideo-playlist-gap: 0.75rem;
 
-  width: calc(
-    var(--embedvideo-player-width, 640px) + var(--embedvideo-playlist-width) + var(--embedvideo-playlist-gap)
-  ) !important;
   aspect-ratio: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--embedvideo-playlist-gap);
+
+  &:not(:where(.mw-halign-left, .mw-halign-right, [data-playlist-narrow-player])) {
+    width: calc(
+      var(--embedvideo-player-width, 640px) + var(--embedvideo-playlist-width) + var(--embedvideo-playlist-gap)
+    ) !important;
+  }
+
+  &:where(.mw-halign-left, .mw-halign-right, [data-playlist-narrow-player]) > .embedvideo-playlist-panel {
+    flex-basis: 100%;
+  }
 
   &:where(.mw-halign-center) {
     justify-content: center;
@@ -57,12 +64,13 @@
 .mw-parser-output .embedvideo-playlist-panel {
   @apply rounded-lg border border-border;
   flex: 1 1 min(240px, 100%);
-  max-width: var(--embedvideo-playlist-width);
+  max-width: var(--embedvideo-player-width, 640px);
   min-width: 0;
   overflow: hidden;
 }
 
 .mw-parser-output figure[data-playlist-side-by-side] > .embedvideo-playlist-panel {
+  max-width: var(--embedvideo-playlist-width);
   align-self: stretch;
   contain: size;
   display: flex;
@@ -106,6 +114,10 @@
   padding: 0;
   list-style: none;
 
+  &:has(> li:nth-child(100)) button::before {
+    flex-basis: 1.5rem;
+  }
+
   > li::before {
     content: none;
   }
@@ -115,7 +127,7 @@
   }
 
   > li[data-selected] > button {
-    background-color: color-mix(in oklab, var(--color-destructive) 12%, transparent);
+    @apply bg-red-600/10 dark:bg-red-400/10;
   }
 
   > li[data-playing] > button {

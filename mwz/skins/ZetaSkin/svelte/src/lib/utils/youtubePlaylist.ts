@@ -18,8 +18,11 @@ interface PlaylistResponse {
 }
 
 interface YouTubePlayer {
+  destroy: () => void
   getPlaylist: () => string[] | undefined
   getPlaylistIndex: () => number
+  getVideoUrl: () => string
+  loadPlaylist: (videoIds: string[], index: number) => void
   playVideoAt: (index: number) => void
 }
 
@@ -46,14 +49,22 @@ function loadYouTubeAPI() {
   youtubeAPI ??= new Promise<YouTubeAPI>((resolve, reject) => {
     const previousReady = youtubeWindow.onYouTubeIframeAPIReady
     youtubeWindow.onYouTubeIframeAPIReady = () => {
+      youtubeWindow.onYouTubeIframeAPIReady = previousReady
       if (youtubeWindow.YT?.Player) resolve(youtubeWindow.YT)
       else reject(new Error('YouTube IFrame API did not initialize'))
       previousReady?.()
     }
     const script = document.createElement('script')
     script.src = 'https://www.youtube.com/iframe_api'
-    script.addEventListener('error', () => reject(new Error('Could not load the YouTube IFrame API')), { once: true })
+    script.addEventListener('error', () => {
+      youtubeWindow.onYouTubeIframeAPIReady = previousReady
+      script.remove()
+      reject(new Error('Could not load the YouTube IFrame API'))
+    }, { once: true })
     document.head.append(script)
+  }).catch((error: unknown) => {
+    youtubeAPI = undefined
+    throw error
   })
   return youtubeAPI
 }
@@ -105,6 +116,11 @@ async function addPlaylist(figure: HTMLElement) {
   const id = source.searchParams.get('list')
   if (!id || source.hostname !== 'www.youtube-nocookie.com') return
 
+  source.protocol = 'https:'
+  source.searchParams.set('enablejsapi', '1')
+  source.searchParams.set('origin', window.location.origin)
+  if (iframe.src !== source.href) iframe.src = source.href
+
   const { title, owner, items } = await getPlaylist(id)
   if (!items.length) return
 
@@ -154,12 +170,18 @@ async function addPlaylist(figure: HTMLElement) {
   if (owner) details.append(`${owner} - `)
   const position = document.createElement('span')
   position.className = 'embedvideo-playlist-position'
+  position.setAttribute('aria-hidden', 'true')
+  const positionStatus = document.createElement('span')
+  positionStatus.className = 'sr-only'
+  positionStatus.setAttribute('role', 'status')
   function updatePosition(index: number) {
-    position.textContent = `${index + 1}/${items.length}`
-    position.setAttribute('aria-label', `전체 ${items.length}곡 중 ${index + 1}번째 곡`)
+    const text = `${index + 1}/${items.length}`
+    if (position.textContent === text) return
+    position.textContent = text
+    positionStatus.textContent = `전체 ${items.length}개 동영상 중 ${index + 1}번째`
   }
   updatePosition(0)
-  details.append(position)
+  details.append(position, positionStatus)
   header.append(details)
 
   const list = document.createElement('ol')
@@ -169,6 +191,41 @@ async function addPlaylist(figure: HTMLElement) {
   let activeRow: Element | undefined
   let selectedRow: Element | undefined
   let youtubePlayer: YouTubePlayer | undefined
+  let frame = iframe
+  let connecting = false
+  let pendingTimer: number | undefined
+  let pendingTrack: { index: number, videoId: string } | undefined
+
+  function playTrack(index: number, videoId: string) {
+    if (youtubePlayer) {
+      const order = youtubePlayer.getPlaylist()
+      const playingIndex = order?.[index] === videoId ? index : (order?.indexOf(videoId) ?? -1)
+      if (playingIndex >= 0) youtubePlayer.playVideoAt(playingIndex)
+      else youtubePlayer.loadPlaylist(items.map(item => item.videoId), index)
+      return
+    }
+    if (connecting) {
+      pendingTrack = { index, videoId }
+      window.clearTimeout(pendingTimer)
+      pendingTimer = window.setTimeout(() => {
+        if (!pendingTrack || !connecting) return
+        const track = pendingTrack
+        pendingTrack = undefined
+        connecting = false
+        const replacement = frame.cloneNode(false) as HTMLIFrameElement
+        replacement.removeAttribute('id')
+        frame.replaceWith(replacement)
+        connection.destroy()
+        frame = replacement
+        playTrack(track.index, track.videoId)
+      }, 4000)
+      return
+    }
+    const selected = new URL(source)
+    selected.pathname = `/embed/${videoId}`
+    selected.searchParams.set('autoplay', '1')
+    frame.src = selected.href
+  }
 
   function selectRow(row: Element, index: number) {
     selectedRow?.removeAttribute('data-selected')
@@ -219,17 +276,7 @@ async function addPlaylist(figure: HTMLElement) {
         activeRow?.removeAttribute('data-playing')
         activeRow = undefined
       }
-      const playingOrder = youtubePlayer?.getPlaylist()
-      const playingIndex = playingOrder?.[index] === videoId ? index : playingOrder?.indexOf(videoId)
-      if (youtubePlayer && playingIndex !== undefined && playingIndex >= 0) {
-        youtubePlayer.playVideoAt(playingIndex)
-        return
-      }
-      const selected = new URL(iframe.src)
-      selected.pathname = `/embed/${videoId}`
-      selected.searchParams.set('index', String(index + 1))
-      selected.searchParams.set('autoplay', '1')
-      iframe.src = selected.href
+      playTrack(index, videoId)
     })
     row.append(button)
     list.append(row)
@@ -237,37 +284,48 @@ async function addPlaylist(figure: HTMLElement) {
   panel.append(header, list)
   if (figure.style.width) {
     figure.style.setProperty('--embedvideo-player-width', figure.style.width)
+    if (figure.style.width.endsWith('px') && parseFloat(figure.style.width) < 320) {
+      figure.setAttribute('data-playlist-narrow-player', '')
+    }
   }
   player.after(panel)
   const resizeObserver = new ResizeObserver(() => {
-    const sameRow = player.getBoundingClientRect().top === panel.getBoundingClientRect().top
+    const videoRect = player.getBoundingClientRect()
+    const panelRect = panel.getBoundingClientRect()
+    const sameRow = videoRect.width > 0 && panelRect.width > 0 && Math.abs(videoRect.top - panelRect.top) < 2
     figure.toggleAttribute('data-playlist-side-by-side', sameRow)
   })
   resizeObserver.observe(figure)
 
   const api = await loadYouTubeAPI()
-  const controlledSource = new URL(iframe.src)
-  controlledSource.searchParams.set('enablejsapi', '1')
-  controlledSource.searchParams.set('origin', window.location.origin)
-  iframe.src = controlledSource.href
 
   function findTrackIndex(target: YouTubePlayer) {
     const index = target.getPlaylistIndex()
-    const videoId = target.getPlaylist()?.[index]
+    const videoUrl = target.getVideoUrl()
+    const videoId = URL.canParse(videoUrl) ? new URL(videoUrl).searchParams.get('v') : target.getPlaylist()?.[index]
     if (!videoId) return -1
 
     return items[index]?.videoId === videoId ? index : items.findIndex(item => item.videoId === videoId)
   }
 
-  new api.Player(iframe, {
+  connecting = true
+  const connection = new api.Player(frame, {
     events: {
       onReady: ({ target }) => {
+        if (!connecting) return
+        window.clearTimeout(pendingTimer)
         youtubePlayer = target
+        connecting = false
+        if (pendingTrack) {
+          const { index, videoId } = pendingTrack
+          pendingTrack = undefined
+          playTrack(index, videoId)
+        }
         const index = findTrackIndex(target)
         if (!selectedRow && index >= 0) updatePosition(index)
       },
       onStateChange: ({ target, data }) => {
-        if (data === api.PlayerState.BUFFERING) return
+        if (target !== youtubePlayer || data === api.PlayerState.BUFFERING) return
 
         activeRow?.removeAttribute('data-playing')
         activeRow = undefined
@@ -280,15 +338,18 @@ async function addPlaylist(figure: HTMLElement) {
         selectRow(row, rowIndex)
         activeRow = row
         row.setAttribute('data-playing', '')
+        const rowRect = row.getBoundingClientRect()
+        const listRect = list.getBoundingClientRect()
+        if (rowRect.bottom > listRect.bottom) list.scrollTop += rowRect.bottom - listRect.bottom
+        else if (rowRect.top < listRect.top) list.scrollTop += rowRect.top - listRect.top
       },
     },
   })
 }
 
 export function mountYouTubeEmbeds() {
-
   document.querySelectorAll<HTMLIFrameElement>(
-    '.mw-parser-output iframe.embedvideo-player[src^="//www.youtube-nocookie.com/embed/"]',
+    '.mw-parser-output figure:not([data-service="youtubeplaylist"]) iframe.embedvideo-player[src^="//www.youtube-nocookie.com/embed/"]',
   ).forEach((iframe) => {
     if (new URL(iframe.src).protocol === 'http:') iframe.src = `https:${iframe.getAttribute('src')}`
   })

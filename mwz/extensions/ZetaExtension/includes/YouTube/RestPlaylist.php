@@ -2,6 +2,7 @@
 
 namespace ZetaExtension\YouTube;
 
+use MediaWiki\Context\RequestContext;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Rest\HttpException;
 use MediaWiki\Rest\SimpleHandler;
@@ -9,6 +10,13 @@ use Wikimedia\ParamValidator\ParamValidator;
 
 class RestPlaylist extends SimpleHandler
 {
+    private const PAGE_SIZE = 50;
+    private const MAX_ITEM_PAGES = 4;
+    private const FAILED_LOOKUP_TTL = 300;
+    private const MAX_REFRESHES_PER_MINUTE = 12;
+    private const MAX_API_REQUESTS_PER_DAY = 9000;
+    private const EMPTY_PLAYLIST = ['title' => null, 'owner' => null, 'items' => []];
+
     public function getParamSettings()
     {
         return [
@@ -28,42 +36,82 @@ class RestPlaylist extends SimpleHandler
 
         $cache = MediaWikiServices::getInstance()->getMainWANObjectCache();
         return $cache->getWithSetCallback(
-            $cache->makeKey('zeta-youtube-playlist', 'v2', $id),
+            $cache->makeKey('zeta-youtube-playlist', 'v3', $id),
             3600,
-            function () use ($id) {
+            function ($oldValue, &$ttl) use ($id) {
                 $apiKey = getenv('YOUTUBE_API_KEY');
                 if (!$apiKey) {
                     throw new HttpException('YouTube playlist lookup is unavailable', 503);
                 }
-                $metadata = $this->fetchPage('playlists', [
-                    'id' => $id,
-                    'part' => 'snippet',
-                    'fields' => 'items(snippet(title,channelTitle))',
-                ], $apiKey)['items'][0]['snippet'] ?? [];
 
-                return [
-                    'title' => $metadata['title'] ?? null,
-                    'owner' => $metadata['channelTitle'] ?? null,
-                    'items' => $this->withDurations($this->fetchItems($id, $apiKey), $apiKey),
-                ];
-            }
+                $stash = MediaWikiServices::getInstance()->getMainObjectStash();
+                $client = hash('sha256', (string) RequestContext::getMain()->getRequest()->getIP());
+                $this->enforceLimit(
+                    $stash->makeKey('youtube-playlist-refreshes', $client, (string) intdiv(time(), 60)),
+                    120,
+                    self::MAX_REFRESHES_PER_MINUTE
+                );
+
+                try {
+                    $metadata = $this->fetchPage('playlists', [
+                        'id' => $id,
+                        'part' => 'snippet',
+                        'fields' => 'items(snippet(title,channelTitle))',
+                    ], $apiKey)['items'][0]['snippet'] ?? null;
+
+                    if ($metadata !== null) {
+                        $items = $this->withVideoDetails($this->fetchItems($id, $apiKey), $apiKey, $ttl);
+                        if ($items) {
+                            return [
+                                'title' => $metadata['title'] ?? null,
+                                'owner' => $metadata['channelTitle'] ?? null,
+                                'items' => $items,
+                            ];
+                        }
+                    }
+                } catch (HttpException $e) {
+                    if ($e->getCode() !== 502) {
+                        throw $e;
+                    }
+                }
+
+                $ttl = self::FAILED_LOOKUP_TTL;
+                return self::EMPTY_PLAYLIST;
+            },
+            ['lockTSE' => 30, 'busyValue' => self::EMPTY_PLAYLIST, 'hotTTR' => 0]
         );
+    }
+
+    private function enforceLimit(string $key, int $ttl, int $limit): void
+    {
+        $stash = MediaWikiServices::getInstance()->getMainObjectStash();
+        $count = $stash->incrWithInit($key, $ttl, 1, 1);
+        if ($count === false) {
+            throw new HttpException('YouTube playlist rate limit is unavailable', 503);
+        }
+        if ($count > $limit) {
+            throw new HttpException('YouTube playlist lookup limit reached', 429);
+        }
     }
 
     private function fetchItems(string $id, string $apiKey): array
     {
         $query = [
             'playlistId' => $id,
-            'part' => 'snippet',
-            'maxResults' => 50,
-            'fields' => 'nextPageToken,items(snippet(title,videoOwnerChannelTitle,resourceId/videoId,thumbnails/medium/url))',
+            'part' => 'snippet,status',
+            'maxResults' => self::PAGE_SIZE,
+            'fields' => 'nextPageToken,items(snippet(title,videoOwnerChannelTitle,resourceId/videoId,thumbnails/medium/url),status/privacyStatus)',
         ];
         $items = [];
 
-        do {
+        for ($number = 0; $number < self::MAX_ITEM_PAGES; $number++) {
             $page = $this->fetchPage('playlistItems', $query, $apiKey);
 
             foreach ($page['items'] as $item) {
+                $privacy = $item['status']['privacyStatus'] ?? null;
+                if (!in_array($privacy, ['public', 'unlisted'], true)) {
+                    continue;
+                }
                 $title = $item['snippet']['title'] ?? null;
                 $videoId = $item['snippet']['resourceId']['videoId'] ?? null;
                 if (is_string($title) && is_string($videoId) && preg_match('/\A[A-Za-z0-9_-]{11}\z/', $videoId)) {
@@ -78,52 +126,79 @@ class RestPlaylist extends SimpleHandler
                 }
             }
             $query['pageToken'] = $page['nextPageToken'] ?? null;
-        } while ($query['pageToken']);
+            if (!$query['pageToken']) {
+                break;
+            }
+        }
 
         return $items;
     }
 
-    private function withDurations(array $items, string $apiKey): array
+    private function withVideoDetails(array $items, string $apiKey, int &$ttl): array
     {
-        $durations = [];
-        foreach (array_chunk(array_unique(array_column($items, 'videoId')), 50) as $ids) {
+        $details = [];
+        $checked = [];
+        foreach (array_chunk(array_unique(array_column($items, 'videoId')), self::PAGE_SIZE) as $ids) {
             try {
                 $page = $this->fetchPage('videos', [
                     'id' => implode(',', $ids),
-                    'part' => 'contentDetails',
-                    'fields' => 'items(id,contentDetails/duration)',
+                    'part' => 'contentDetails,status',
+                    'fields' => 'items(id,contentDetails/duration,status(embeddable,privacyStatus))',
                 ], $apiKey);
             } catch (HttpException $e) {
+                if ($e->getCode() !== 502) {
+                    throw $e;
+                }
+                $ttl = self::FAILED_LOOKUP_TTL;
                 break;
             }
 
+            $checked += array_fill_keys($ids, true);
             foreach ($page['items'] as $video) {
-                $duration = $video['contentDetails']['duration'] ?? '';
-                if (!is_string($duration) || !preg_match('/\AP(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?\z/', $duration, $parts)) {
-                    continue;
-                }
-
-                $seconds = ((int) ($parts[1] ?? 0) * 24 + (int) ($parts[2] ?? 0)) * 3600
-                    + (int) ($parts[3] ?? 0) * 60 + (int) ($parts[4] ?? 0);
-                if ($seconds > 0) {
-                    $durations[$video['id']] = $seconds;
+                $id = $video['id'] ?? null;
+                $status = $video['status'] ?? [];
+                if (is_string($id) && ($status['embeddable'] ?? false)
+                    && in_array($status['privacyStatus'] ?? null, ['public', 'unlisted'], true)) {
+                    $details[$id] = self::durationSeconds($video['contentDetails']['duration'] ?? null);
                 }
             }
         }
 
-        foreach ($items as &$item) {
-            $item['durationSeconds'] = $durations[$item['videoId']] ?? null;
+        $result = [];
+        foreach ($items as $item) {
+            $id = $item['videoId'];
+            if (!isset($checked[$id]) || array_key_exists($id, $details)) {
+                $result[] = $item + ['durationSeconds' => $details[$id] ?? null];
+            }
         }
 
-        return $items;
+        return $result;
+    }
+
+    private static function durationSeconds($duration): ?int
+    {
+        if (!is_string($duration) || !preg_match('/\AP(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?\z/', $duration, $parts)) {
+            return null;
+        }
+
+        $seconds = ((int) ($parts[1] ?? 0) * 24 + (int) ($parts[2] ?? 0)) * 3600
+            + (int) ($parts[3] ?? 0) * 60 + (int) ($parts[4] ?? 0);
+        return $seconds > 0 ? $seconds : null;
     }
 
     private function fetchPage(string $resource, array $query, string $apiKey): array
     {
-        $http = MediaWikiServices::getInstance()->getHttpRequestFactory();
+        $services = MediaWikiServices::getInstance();
+        $day = new \DateTimeImmutable('now', new \DateTimeZone('America/Los_Angeles'));
+        $this->enforceLimit(
+            $services->getMainObjectStash()->makeKey('youtube-playlist-api-requests', $day->format('Y-m-d')),
+            172800,
+            self::MAX_API_REQUESTS_PER_DAY
+        );
+        $http = $services->getHttpRequestFactory();
         $request = $http->create(
             'https://www.googleapis.com/youtube/v3/' . $resource . '?' . http_build_query($query),
-            ['timeout' => 5],
+            ['timeout' => 2, 'connectTimeout' => 2],
             __METHOD__
         );
         $request->setHeader('X-Goog-Api-Key', $apiKey);
