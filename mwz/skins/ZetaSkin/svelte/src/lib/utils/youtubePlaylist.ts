@@ -153,7 +153,15 @@ async function addPlaylist(figure: HTMLElement) {
   })
 }
 
-export function mountYouTubePlaylists() {
+export function mountYouTubeEmbeds() {
+  // On HTTP wikis the protocol-relative embed URL redirects to HTTPS.
+  // Use the final origin as src so iframe permissions also apply there.
+  document.querySelectorAll<HTMLIFrameElement>(
+    '.mw-parser-output iframe.embedvideo-player[src^="//www.youtube-nocookie.com/embed/"]',
+  ).forEach((iframe) => {
+    if (new URL(iframe.src).protocol === 'http:') iframe.src = `https:${iframe.getAttribute('src')}`
+  })
+
   document.querySelectorAll<HTMLElement>('.mw-parser-output figure.embedvideo[data-service="youtubeplaylist"]')
     .forEach((figure) => {
       void addPlaylist(figure).catch(() => {
