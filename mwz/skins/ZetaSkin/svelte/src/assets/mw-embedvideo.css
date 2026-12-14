@@ -132,13 +132,15 @@
     content: none;
   }
 
-  > li:not([data-playing]) > button {
+  > li:not([data-selected]) > button {
     @apply hover:bg-muted focus-visible:bg-muted;
   }
 
-  > li[data-playing] > button {
+  > li[data-selected] > button {
     background-color: color-mix(in oklab, var(--color-destructive) 12%, transparent);
+  }
 
+  > li[data-playing] > button {
     &::before {
       content: '▶';
       @apply text-accent-foreground;

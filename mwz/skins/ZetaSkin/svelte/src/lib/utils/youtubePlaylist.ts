@@ -157,7 +157,17 @@ async function addPlaylist(figure: HTMLElement) {
   list.setAttribute('aria-label', heading.textContent)
 
   let activeRow: Element | undefined
+  let selectedRow: Element | undefined
   let youtubePlayer: YouTubePlayer | undefined
+
+  function selectRow(row: Element, index: number) {
+    selectedRow?.removeAttribute('data-selected')
+    selectedRow?.firstElementChild?.removeAttribute('aria-current')
+    selectedRow = row
+    row.setAttribute('data-selected', '')
+    row.firstElementChild?.setAttribute('aria-current', 'true')
+    updatePosition(index)
+  }
 
   items.forEach(({ title, videoId, channelTitle, thumbnailUrl, durationSeconds }, index) => {
     const row = document.createElement('li')
@@ -194,6 +204,11 @@ async function addPlaylist(figure: HTMLElement) {
     }
     button.append(label)
     button.addEventListener('click', () => {
+      selectRow(row, index)
+      if (activeRow !== row) {
+        activeRow?.removeAttribute('data-playing')
+        activeRow = undefined
+      }
       const playingOrder = youtubePlayer?.getPlaylist()
       const playingIndex = playingOrder?.[index] === videoId ? index : playingOrder?.indexOf(videoId)
       if (youtubePlayer && playingIndex !== undefined && playingIndex >= 0) {
@@ -205,7 +220,6 @@ async function addPlaylist(figure: HTMLElement) {
       selected.searchParams.set('index', String(index + 1))
       selected.searchParams.set('autoplay', '1')
       iframe.src = selected.href
-      updatePosition(index)
     })
     row.append(button)
     list.append(row)
@@ -227,34 +241,35 @@ async function addPlaylist(figure: HTMLElement) {
   controlledSource.searchParams.set('origin', window.location.origin)
   iframe.src = controlledSource.href
 
-  function syncPosition(target: YouTubePlayer) {
+  function findTrackIndex(target: YouTubePlayer) {
     const index = target.getPlaylistIndex()
     const videoId = target.getPlaylist()?.[index]
     if (!videoId) return -1
 
-    const rowIndex = items[index]?.videoId === videoId ? index : items.findIndex(item => item.videoId === videoId)
-    if (rowIndex >= 0) updatePosition(rowIndex)
-    return rowIndex
+    return items[index]?.videoId === videoId ? index : items.findIndex(item => item.videoId === videoId)
   }
 
   new api.Player(iframe, {
     events: {
       onReady: ({ target }) => {
         youtubePlayer = target
-        syncPosition(target)
+        const index = findTrackIndex(target)
+        if (!selectedRow && index >= 0) updatePosition(index)
       },
       onStateChange: ({ target, data }) => {
-        const rowIndex = syncPosition(target)
         if (data === api.PlayerState.BUFFERING) return
 
         activeRow?.removeAttribute('data-playing')
-        activeRow?.firstElementChild?.removeAttribute('aria-current')
         activeRow = undefined
         if (data !== api.PlayerState.PLAYING) return
 
-        activeRow = list.children[rowIndex]
-        activeRow?.setAttribute('data-playing', '')
-        activeRow?.firstElementChild?.setAttribute('aria-current', 'true')
+        const rowIndex = findTrackIndex(target)
+        const row = list.children[rowIndex]
+        if (!row) return
+
+        selectRow(row, rowIndex)
+        activeRow = row
+        row.setAttribute('data-playing', '')
       },
     },
   })
