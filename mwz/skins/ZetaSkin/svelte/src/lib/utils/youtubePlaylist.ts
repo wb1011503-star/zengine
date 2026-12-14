@@ -1,4 +1,4 @@
-import { mdiLink } from '@mdi/js'
+import { mdiOpenInNew } from '@mdi/js'
 
 import { buttonVariants } from '#shared/ui/CButton.svelte'
 
@@ -103,16 +103,18 @@ async function addPlaylist(figure: HTMLElement) {
   heading.textContent = title || 'YouTube 재생목록'
   const playlistLink = document.createElement('a')
   playlistLink.href = `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`
+  playlistLink.target = '_blank'
+  playlistLink.rel = 'noopener noreferrer'
   playlistLink.className = `${buttonVariants({ variant: 'ghost', size: 'icon-xs' })} embedvideo-playlist-link`
-  playlistLink.setAttribute('aria-label', 'YouTube에서 재생목록 열기')
-  playlistLink.title = 'YouTube에서 재생목록 열기'
+  playlistLink.setAttribute('aria-label', 'YouTube에서 재생목록 열기 (새 창)')
+  playlistLink.title = 'YouTube에서 재생목록 열기 (새 창)'
 
   const svgNamespace = 'http://www.w3.org/2000/svg'
   const icon = document.createElementNS(svgNamespace, 'svg')
   icon.setAttribute('viewBox', '0 0 24 24')
   icon.setAttribute('aria-hidden', 'true')
   const path = document.createElementNS(svgNamespace, 'path')
-  path.setAttribute('d', mdiLink)
+  path.setAttribute('d', mdiOpenInNew)
   path.setAttribute('fill', 'currentColor')
   icon.append(path)
   playlistLink.append(icon)
