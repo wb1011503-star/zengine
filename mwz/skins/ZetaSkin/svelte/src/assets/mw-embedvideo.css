@@ -28,9 +28,7 @@
  * Explicit left/right alignment chosen by an editor still wins.
  */
 .mw-parser-output
-  figure.embedvideo[data-service='youtubeplaylist']:not(.mw-halign-left):not(
-    .mw-halign-right
-  ) {
+  figure.embedvideo[data-service='youtubeplaylist']:not(:where(.mw-halign-left, .mw-halign-right)) {
   display: block;
   margin: 1em auto;
 
@@ -42,12 +40,35 @@
   }
 }
 
+/* Wrap within the figure so narrow articles and mobile screens stack the list. */
+.mw-parser-output figure.embedvideo[data-service='youtubeplaylist']:has(> .embedvideo-playlist) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+
+  > .embedvideo-wrapper {
+    flex: 3 1 min(22rem, 100%);
+    min-width: 0;
+  }
+
+  > figcaption {
+    flex: 1 0 100%;
+  }
+}
+
 .mw-parser-output .embedvideo-playlist {
+  flex: 2 1 min(14rem, 100%);
+  min-width: 0;
   max-height: 15rem;
   overflow-y: auto;
-  margin: 0.5rem 0;
+  margin: 0;
   padding-inline-start: 2rem;
   list-style: decimal;
+
+  > li::before {
+    content: none;
+  }
 
   button {
     display: block;

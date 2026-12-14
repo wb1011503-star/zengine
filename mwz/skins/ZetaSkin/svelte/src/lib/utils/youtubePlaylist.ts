@@ -29,7 +29,8 @@ function getItems(id: string) {
 
 async function addPlaylist(figure: HTMLElement) {
   const iframe = figure.querySelector<HTMLIFrameElement>('.embedvideo-player[src]')
-  if (!iframe) return
+  const player = iframe?.closest('.embedvideo-wrapper')
+  if (!iframe || !player) return
 
   const source = new URL(iframe.src)
   const id = source.searchParams.get('list')
@@ -57,7 +58,7 @@ async function addPlaylist(figure: HTMLElement) {
     row.append(button)
     list.append(row)
   })
-  figure.append(list)
+  player.after(list)
 }
 
 export function mountYouTubePlaylists() {
