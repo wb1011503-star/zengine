@@ -45,7 +45,6 @@ wfLoadExtension('SimpleMermaid');
 wfLoadExtension('TemplateStyles');
 wfLoadExtension('ZetaExtension');
 
-// Render embedded players without the per-video consent prompt.
 $wgEmbedVideoRequireConsent = false;
 
 $wgOAuth2PrivateKey = '/run/secrets/oauth2/private.key';
