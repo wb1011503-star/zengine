@@ -73,6 +73,24 @@
   overflow: hidden;
 }
 
+/* In a shared row, let the 16:9 player determine the panel height. */
+.mw-parser-output figure[data-playlist-side-by-side] > .embedvideo-playlist-panel {
+  align-self: stretch;
+  contain: size;
+  display: flex;
+  flex-direction: column;
+
+  > .embedvideo-playlist-header {
+    flex: none;
+  }
+
+  > .embedvideo-playlist {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
 .mw-parser-output .embedvideo-playlist-header {
   @apply border-b border-border bg-muted;
   padding: 0.35rem 0.5rem;
@@ -104,8 +122,11 @@
     content: none;
   }
 
+  > li:not([data-playing]) > button {
+    @apply hover:bg-muted focus-visible:bg-muted;
+  }
+
   > li[data-playing] > button {
-    @apply rounded-md;
     background-color: color-mix(in oklab, var(--color-destructive) 12%, transparent);
 
     &::before {
@@ -115,6 +136,7 @@
   }
 
   button {
+    @apply rounded-md;
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
@@ -148,6 +170,10 @@
         aspect-ratio: 16 / 9;
         object-fit: cover;
       }
+    }
+
+    .embedvideo-playlist-channel {
+      @apply block text-xs text-muted-foreground;
     }
 
     .embedvideo-playlist-duration {

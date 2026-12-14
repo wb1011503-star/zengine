@@ -56,7 +56,7 @@ class RestPlaylist extends SimpleHandler
             'playlistId' => $id,
             'part' => 'snippet',
             'maxResults' => 50,
-            'fields' => 'nextPageToken,items(snippet(title,resourceId/videoId,thumbnails/medium/url))',
+            'fields' => 'nextPageToken,items(snippet(title,videoOwnerChannelTitle,resourceId/videoId,thumbnails/medium/url))',
         ];
         $items = [];
 
@@ -68,8 +68,10 @@ class RestPlaylist extends SimpleHandler
                 $videoId = $item['snippet']['resourceId']['videoId'] ?? null;
                 if (is_string($title) && is_string($videoId) && preg_match('/\A[A-Za-z0-9_-]{11}\z/', $videoId)) {
                     $thumbnailUrl = $item['snippet']['thumbnails']['medium']['url'] ?? null;
+                    $channelTitle = $item['snippet']['videoOwnerChannelTitle'] ?? null;
                     $items[] = [
                         'title' => $title,
+                        'channelTitle' => is_string($channelTitle) ? $channelTitle : null,
                         'videoId' => $videoId,
                         'thumbnailUrl' => is_string($thumbnailUrl) ? $thumbnailUrl : null,
                     ];

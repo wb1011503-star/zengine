@@ -6,6 +6,7 @@ import { showToast } from '#shared/ui/toast/toast.ts'
 interface PlaylistItem {
   title: string
   videoId: string
+  channelTitle?: string | null
   thumbnailUrl?: string | null
   durationSeconds?: number | null
 }
@@ -158,7 +159,7 @@ async function addPlaylist(figure: HTMLElement) {
   let activeRow: Element | undefined
   let youtubePlayer: YouTubePlayer | undefined
 
-  items.forEach(({ title, videoId, thumbnailUrl, durationSeconds }, index) => {
+  items.forEach(({ title, videoId, channelTitle, thumbnailUrl, durationSeconds }, index) => {
     const row = document.createElement('li')
     const button = document.createElement('button')
     button.type = 'button'
@@ -182,7 +183,15 @@ async function addPlaylist(figure: HTMLElement) {
       button.append(preview)
     }
     const label = document.createElement('span')
-    label.textContent = title
+    const trackTitle = document.createElement('span')
+    trackTitle.textContent = title
+    label.append(trackTitle)
+    if (channelTitle) {
+      const channel = document.createElement('span')
+      channel.className = 'embedvideo-playlist-channel'
+      channel.textContent = channelTitle
+      label.append(channel)
+    }
     button.append(label)
     button.addEventListener('click', () => {
       const playingOrder = youtubePlayer?.getPlaylist()
@@ -206,6 +215,11 @@ async function addPlaylist(figure: HTMLElement) {
     figure.style.setProperty('--embedvideo-player-width', figure.style.width)
   }
   player.after(panel)
+  const resizeObserver = new ResizeObserver(() => {
+    const sameRow = player.getBoundingClientRect().top === panel.getBoundingClientRect().top
+    figure.toggleAttribute('data-playlist-side-by-side', sameRow)
+  })
+  resizeObserver.observe(figure)
 
   const api = await loadYouTubeAPI()
   const controlledSource = new URL(iframe.src)
