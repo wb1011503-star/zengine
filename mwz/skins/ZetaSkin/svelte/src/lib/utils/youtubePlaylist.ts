@@ -71,21 +71,39 @@ function loadYouTubeAPI() {
 
 const playlists = new Map<string, Promise<PlaylistResponse>>()
 
+async function fetchPlaylist(id: string): Promise<PlaylistResponse> {
+  const url = `/w/rest.php/youtube/playlist/${encodeURIComponent(id)}`
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const response = await fetch(url)
+    if (response.ok) return await response.json() as PlaylistResponse
+    const retryable = response.status === 429 || (response.status === 503 && response.headers.has('Retry-After'))
+    if (!retryable || attempt === 2) throw new Error('YouTube playlist lookup failed')
+    const retryAfter = Number.parseFloat(response.headers.get('Retry-After') ?? '')
+    const delaySeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 10) : 2
+    await new Promise(resolve => window.setTimeout(resolve, delaySeconds * 1000))
+  }
+  throw new Error('YouTube playlist lookup failed')
+}
+
 function getPlaylist(id: string) {
   const existing = playlists.get(id)
   if (existing) return existing
 
-  const request = fetch(`/w/rest.php/youtube/playlist/${encodeURIComponent(id)}`)
-    .then(async (response) => {
-      if (!response.ok) throw new Error('YouTube playlist lookup failed')
-      return await response.json() as PlaylistResponse
-    })
+  const request = fetchPlaylist(id)
     .catch((error: unknown) => {
       playlists.delete(id)
       throw error
     })
   playlists.set(id, request)
   return request
+}
+
+function parseVideoId(videoUrl: string): string | null {
+  try {
+    return new URL(videoUrl).searchParams.get('v')
+  } catch {
+    return null
+  }
 }
 
 function formatDuration(totalSeconds: number) {
@@ -191,6 +209,7 @@ async function addPlaylist(figure: HTMLElement) {
   let activeRow: Element | undefined
   let selectedRow: Element | undefined
   let youtubePlayer: YouTubePlayer | undefined
+  let connection: YouTubePlayer | undefined
   let frame = iframe
   let connecting = false
   let pendingTimer: number | undefined
@@ -215,7 +234,7 @@ async function addPlaylist(figure: HTMLElement) {
         const replacement = frame.cloneNode(false) as HTMLIFrameElement
         replacement.removeAttribute('id')
         frame.replaceWith(replacement)
-        connection.destroy()
+        connection?.destroy()
         frame = replacement
         playTrack(track.index, track.videoId)
       }, 4000)
@@ -234,6 +253,16 @@ async function addPlaylist(figure: HTMLElement) {
     row.setAttribute('data-selected', '')
     row.firstElementChild?.setAttribute('aria-current', 'true')
     updatePosition(index)
+  }
+
+  function clearSelection() {
+    selectedRow?.removeAttribute('data-selected')
+    selectedRow?.firstElementChild?.removeAttribute('aria-current')
+    selectedRow = undefined
+    const text = `${items.length}개`
+    if (position.textContent === text) return
+    position.textContent = text
+    positionStatus.textContent = `전체 ${items.length}개 동영상`
   }
 
   items.forEach(({ title, videoId, channelTitle, thumbnailUrl, durationSeconds }, index) => {
@@ -301,50 +330,57 @@ async function addPlaylist(figure: HTMLElement) {
 
   function findTrackIndex(target: YouTubePlayer) {
     const index = target.getPlaylistIndex()
-    const videoUrl = target.getVideoUrl()
-    const videoId = URL.canParse(videoUrl) ? new URL(videoUrl).searchParams.get('v') : target.getPlaylist()?.[index]
+    const videoId = parseVideoId(target.getVideoUrl()) ?? target.getPlaylist()?.[index]
     if (!videoId) return -1
 
     return items[index]?.videoId === videoId ? index : items.findIndex(item => item.videoId === videoId)
   }
 
   connecting = true
-  const connection = new api.Player(frame, {
-    events: {
-      onReady: ({ target }) => {
-        if (!connecting) return
-        window.clearTimeout(pendingTimer)
-        youtubePlayer = target
-        connecting = false
-        if (pendingTrack) {
-          const { index, videoId } = pendingTrack
-          pendingTrack = undefined
-          playTrack(index, videoId)
-        }
-        const index = findTrackIndex(target)
-        if (!selectedRow && index >= 0) updatePosition(index)
+  try {
+    connection = new api.Player(frame, {
+      events: {
+        onReady: ({ target }) => {
+          if (!connecting) return
+          window.clearTimeout(pendingTimer)
+          youtubePlayer = target
+          connecting = false
+          if (pendingTrack) {
+            const { index, videoId } = pendingTrack
+            pendingTrack = undefined
+            playTrack(index, videoId)
+          }
+          const index = findTrackIndex(target)
+          if (!selectedRow && index >= 0) updatePosition(index)
+        },
+        onStateChange: ({ target, data }) => {
+          if (target !== youtubePlayer || data === api.PlayerState.BUFFERING) return
+
+          activeRow?.removeAttribute('data-playing')
+          activeRow = undefined
+          if (data !== api.PlayerState.PLAYING) return
+
+          const rowIndex = findTrackIndex(target)
+          const row = list.children[rowIndex]
+          if (!row) {
+            clearSelection()
+            return
+          }
+
+          selectRow(row, rowIndex)
+          activeRow = row
+          row.setAttribute('data-playing', '')
+          const rowRect = row.getBoundingClientRect()
+          const listRect = list.getBoundingClientRect()
+          if (rowRect.bottom > listRect.bottom) list.scrollTop += rowRect.bottom - listRect.bottom
+          else if (rowRect.top < listRect.top) list.scrollTop += rowRect.top - listRect.top
+        },
       },
-      onStateChange: ({ target, data }) => {
-        if (target !== youtubePlayer || data === api.PlayerState.BUFFERING) return
-
-        activeRow?.removeAttribute('data-playing')
-        activeRow = undefined
-        if (data !== api.PlayerState.PLAYING) return
-
-        const rowIndex = findTrackIndex(target)
-        const row = list.children[rowIndex]
-        if (!row) return
-
-        selectRow(row, rowIndex)
-        activeRow = row
-        row.setAttribute('data-playing', '')
-        const rowRect = row.getBoundingClientRect()
-        const listRect = list.getBoundingClientRect()
-        if (rowRect.bottom > listRect.bottom) list.scrollTop += rowRect.bottom - listRect.bottom
-        else if (rowRect.top < listRect.top) list.scrollTop += rowRect.top - listRect.top
-      },
-    },
-  })
+    })
+  } catch (error) {
+    connecting = false
+    throw error
+  }
 }
 
 export function mountYouTubeEmbeds() {
@@ -354,8 +390,23 @@ export function mountYouTubeEmbeds() {
     if (new URL(iframe.src).protocol === 'http:') iframe.src = `https:${iframe.getAttribute('src')}`
   })
 
-  document.querySelectorAll<HTMLElement>('.mw-parser-output figure.embedvideo[data-service="youtubeplaylist"]')
-    .forEach((figure) => {
+  const figures = document.querySelectorAll<HTMLElement>('.mw-parser-output figure.embedvideo[data-service="youtubeplaylist"]')
+  if (!figures.length) return
+
+  if (typeof IntersectionObserver === 'undefined') {
+    figures.forEach((figure) => {
       void addPlaylist(figure).catch(() => undefined)
     })
+    return
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue
+      const figure = entry.target as HTMLElement
+      observer.unobserve(figure)
+      void addPlaylist(figure).catch(() => undefined)
+    }
+  }, { rootMargin: '400px 0px' })
+  figures.forEach(figure => observer.observe(figure))
 }

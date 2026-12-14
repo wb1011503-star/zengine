@@ -13,9 +13,12 @@ class RestPlaylist extends SimpleHandler
     private const PAGE_SIZE = 50;
     private const MAX_ITEM_PAGES = 4;
     private const FAILED_LOOKUP_TTL = 300;
+    private const STALE_TTL = 86400;
     private const MAX_REFRESHES_PER_MINUTE = 12;
+    private const MAX_REFRESHES_PER_DAY = 100;
     private const MAX_API_REQUESTS_PER_DAY = 9000;
     private const EMPTY_PLAYLIST = ['title' => null, 'owner' => null, 'items' => []];
+    private const BUSY_SENTINEL = '__busy__';
 
     public function getParamSettings()
     {
@@ -35,7 +38,7 @@ class RestPlaylist extends SimpleHandler
         }
 
         $cache = MediaWikiServices::getInstance()->getMainWANObjectCache();
-        return $cache->getWithSetCallback(
+        $result = $cache->getWithSetCallback(
             $cache->makeKey('zeta-youtube-playlist', 'v3', $id),
             3600,
             function ($oldValue, &$ttl) use ($id) {
@@ -44,12 +47,17 @@ class RestPlaylist extends SimpleHandler
                     throw new HttpException('YouTube playlist lookup is unavailable', 503);
                 }
 
-                $stash = MediaWikiServices::getInstance()->getMainObjectStash();
+                $store = $this->rateLimitStore();
                 $client = hash('sha256', (string) RequestContext::getMain()->getRequest()->getIP());
                 $this->enforceLimit(
-                    $stash->makeKey('youtube-playlist-refreshes', $client, (string) intdiv(time(), 60)),
+                    $store->makeKey('youtube-playlist-refreshes', $client, (string) intdiv(time(), 60)),
                     120,
                     self::MAX_REFRESHES_PER_MINUTE
+                );
+                $this->enforceLimit(
+                    $store->makeKey('youtube-playlist-refreshes-day', $client, $this->pacificDay()),
+                    172800,
+                    self::MAX_REFRESHES_PER_DAY
                 );
 
                 try {
@@ -73,19 +81,42 @@ class RestPlaylist extends SimpleHandler
                     if ($e->getCode() !== 502) {
                         throw $e;
                     }
+                    $ttl = self::FAILED_LOOKUP_TTL;
+                    if (is_array($oldValue) && !empty($oldValue['items'])) {
+                        return $oldValue;
+                    }
+                    return self::EMPTY_PLAYLIST;
                 }
 
                 $ttl = self::FAILED_LOOKUP_TTL;
                 return self::EMPTY_PLAYLIST;
             },
-            ['lockTSE' => 30, 'busyValue' => self::EMPTY_PLAYLIST, 'hotTTR' => 0]
+            ['lockTSE' => 30, 'staleTTL' => self::STALE_TTL, 'busyValue' => self::BUSY_SENTINEL, 'hotTTR' => 0]
         );
+
+        if ($result === self::BUSY_SENTINEL) {
+            $response = $this->getResponseFactory()->createJson(['message' => 'YouTube playlist lookup is in progress']);
+            $response->setStatus(503);
+            $response->setHeader('Retry-After', '2');
+            return $response;
+        }
+
+        return $result;
+    }
+
+    private function pacificDay(): string
+    {
+        return (new \DateTimeImmutable('now', new \DateTimeZone('America/Los_Angeles')))->format('Y-m-d');
+    }
+
+    private function rateLimitStore()
+    {
+        return MediaWikiServices::getInstance()->getObjectCacheFactory()->getInstance('redis-persist');
     }
 
     private function enforceLimit(string $key, int $ttl, int $limit): void
     {
-        $stash = MediaWikiServices::getInstance()->getMainObjectStash();
-        $count = $stash->incrWithInit($key, $ttl, 1, 1);
+        $count = $this->rateLimitStore()->incrWithInit($key, $ttl, 1, 1);
         if ($count === false) {
             throw new HttpException('YouTube playlist rate limit is unavailable', 503);
         }
@@ -189,16 +220,15 @@ class RestPlaylist extends SimpleHandler
     private function fetchPage(string $resource, array $query, string $apiKey): array
     {
         $services = MediaWikiServices::getInstance();
-        $day = new \DateTimeImmutable('now', new \DateTimeZone('America/Los_Angeles'));
         $this->enforceLimit(
-            $services->getMainObjectStash()->makeKey('youtube-playlist-api-requests', $day->format('Y-m-d')),
+            $this->rateLimitStore()->makeKey('youtube-playlist-api-requests', $this->pacificDay()),
             172800,
             self::MAX_API_REQUESTS_PER_DAY
         );
         $http = $services->getHttpRequestFactory();
         $request = $http->create(
             'https://www.googleapis.com/youtube/v3/' . $resource . '?' . http_build_query($query),
-            ['timeout' => 2, 'connectTimeout' => 2],
+            ['timeout' => 3, 'connectTimeout' => 2],
             __METHOD__
         );
         $request->setHeader('X-Goog-Api-Key', $apiKey);

@@ -11,7 +11,7 @@ interface MockEvents {
 }
 
 class MockPlayer {
-  static instance: MockPlayer
+  static instance: MockPlayer | undefined
   getPlaylist = vi.fn(() => ['t3CFKjPTC5U'])
   getPlaylistIndex = vi.fn(() => 0)
   getVideoUrl = vi.fn(() => 'https://www.youtube.com/watch?v=t3CFKjPTC5U')
@@ -24,6 +24,7 @@ class MockPlayer {
 }
 
 afterEach(() => {
+  MockPlayer.instance = undefined
   document.body.replaceChildren()
   vi.unstubAllGlobals()
 })
@@ -56,7 +57,7 @@ describe('YouTube playlist embed', () => {
     expect(new URL(src).searchParams.get('enablejsapi')).toBe('1')
     await vi.waitFor(() => expect(MockPlayer.instance).toBeDefined())
 
-    const player = MockPlayer.instance
+    const player = MockPlayer.instance!
     const buttons = document.querySelectorAll<HTMLButtonElement>('.embedvideo-playlist button')
     buttons[1].click()
     expect(player.loadPlaylist).not.toHaveBeenCalled()
@@ -71,5 +72,111 @@ describe('YouTube playlist embed', () => {
     player.getVideoUrl.mockReturnValue('https://www.youtube.com/watch?v=agxXqNRWiUo')
     player.options.events.onStateChange({ target: player, data: 1 })
     expect(buttons[1].parentElement?.hasAttribute('data-playing')).toBe(true)
+  })
+
+  it('falls back to getPlaylist when getVideoUrl has no v query param', async () => {
+    document.body.innerHTML = `
+      <div class="mw-parser-output">
+        <figure class="embedvideo" data-service="youtubeplaylist">
+          <div class="embedvideo-wrapper">
+            <iframe class="embedvideo-player" src="https://www.youtube-nocookie.com/embed/videoseries?list=PLFallbackUrlTest"></iframe>
+          </div>
+        </figure>
+      </div>
+    `
+    vi.stubGlobal('ResizeObserver', class { observe() {} })
+    vi.stubGlobal('YT', { Player: MockPlayer, PlayerState: { PLAYING: 1, BUFFERING: 3 } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      title: 'Fallback test playlist',
+      owner: 'Test channel',
+      items: [
+        { title: 'First', videoId: 't3CFKjPTC5U' },
+        { title: 'Second', videoId: 'agxXqNRWiUo' },
+      ],
+    })))
+
+    mountYouTubeEmbeds()
+    await vi.waitFor(() => expect(MockPlayer.instance).toBeDefined())
+
+    const player = MockPlayer.instance!
+    player.getPlaylist.mockReturnValue(['t3CFKjPTC5U', 'agxXqNRWiUo'])
+    player.getPlaylistIndex.mockReturnValue(1)
+    player.getVideoUrl.mockReturnValue('https://www.youtube.com/watch')
+    player.options.events.onReady({ target: player })
+    player.options.events.onStateChange({ target: player, data: 1 })
+
+    const rows = document.querySelectorAll('.embedvideo-playlist li')
+    expect(rows[1].hasAttribute('data-playing')).toBe(true)
+
+    player.getPlaylistIndex.mockReturnValue(0)
+    player.getVideoUrl.mockReturnValue('not a url')
+    player.options.events.onStateChange({ target: player, data: 1 })
+    expect(rows[0].hasAttribute('data-playing')).toBe(true)
+  })
+
+  it('clears selection and position when an out-of-list video plays', async () => {
+    document.body.innerHTML = `
+      <div class="mw-parser-output">
+        <figure class="embedvideo" data-service="youtubeplaylist">
+          <div class="embedvideo-wrapper">
+            <iframe class="embedvideo-player" src="https://www.youtube-nocookie.com/embed/videoseries?list=PLOutOfListTest"></iframe>
+          </div>
+        </figure>
+      </div>
+    `
+    vi.stubGlobal('ResizeObserver', class { observe() {} })
+    vi.stubGlobal('YT', { Player: MockPlayer, PlayerState: { PLAYING: 1, BUFFERING: 3 } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      title: 'Out of list test',
+      owner: 'Test channel',
+      items: [
+        { title: 'First', videoId: 't3CFKjPTC5U' },
+        { title: 'Second', videoId: 'agxXqNRWiUo' },
+      ],
+    })))
+
+    mountYouTubeEmbeds()
+    await vi.waitFor(() => expect(MockPlayer.instance).toBeDefined())
+
+    const player = MockPlayer.instance!
+    player.options.events.onReady({ target: player })
+    player.options.events.onStateChange({ target: player, data: 1 })
+    const rows = document.querySelectorAll('.embedvideo-playlist li')
+    expect(rows[0].hasAttribute('data-selected')).toBe(true)
+
+    player.getPlaylist.mockReturnValue([])
+    player.getPlaylistIndex.mockReturnValue(-1)
+    player.getVideoUrl.mockReturnValue('https://www.youtube.com/watch?v=outsideList1')
+    player.options.events.onStateChange({ target: player, data: 1 })
+
+    expect(rows[0].hasAttribute('data-selected')).toBe(false)
+    expect(rows[0].firstElementChild?.hasAttribute('aria-current')).toBe(false)
+    expect(document.querySelector('.embedvideo-playlist-position')?.textContent).toBe('2개')
+  })
+
+  it('retries 503 Retry-After responses before rendering the playlist', async () => {
+    document.body.innerHTML = `
+      <div class="mw-parser-output">
+        <figure class="embedvideo" data-service="youtubeplaylist">
+          <div class="embedvideo-wrapper">
+            <iframe class="embedvideo-player" src="https://www.youtube-nocookie.com/embed/videoseries?list=PLRetryTest"></iframe>
+          </div>
+        </figure>
+      </div>
+    `
+    vi.stubGlobal('ResizeObserver', class { observe() {} })
+    vi.stubGlobal('YT', { Player: MockPlayer, PlayerState: { PLAYING: 1, BUFFERING: 3 } })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('', { status: 503, headers: { 'Retry-After': '0.001' } }))
+      .mockResolvedValueOnce(Response.json({
+        title: 'Retried playlist',
+        owner: 'Test channel',
+        items: [{ title: 'First', videoId: 't3CFKjPTC5U' }],
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    mountYouTubeEmbeds()
+    await vi.waitFor(() => expect(document.querySelectorAll('.embedvideo-playlist li')).toHaveLength(1))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

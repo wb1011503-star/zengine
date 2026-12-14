@@ -49,7 +49,7 @@ Most variables are read by `BaseSettings.php`. Set all variables without default
 | `MW_CDN_SERVERS` | `$wgCdnServers` (comma-separated). |
 | `SHELLBOX_SCORE_URL`, `SHELLBOX_SECRET_KEY` | `$wgShellboxUrls['score']`, `$wgShellboxSecretKey` (the key is secret). |
 | `AVATAR_BASE_URL`, `GA_MEASUREMENT_ID`, `AD_CLIENT`, `AD_SLOTS` | Skin constants (see below). |
-| `YOUTUBE_API_KEY` | Optional YouTube Data API v3 key for interactive playlist panels. The server displays up to the first 200 playlist entries after filtering unavailable videos. Successful lookups are cached for one hour. The server limits uncached lookups per client and caps its own daily API calls at 9,000. |
+| `YOUTUBE_API_KEY` | Optional YouTube Data API v3 key for interactive playlist panels (the key is secret). |
 | `MW_INSTALL_PATH` | ZetaExtension maintenance scripts. The image sets this to the MediaWiki directory (`dev`: `/var/www/html`, `prod`: `/app/w`). |
 
 ## MediaWiki settings files
